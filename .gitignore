@@ -1,0 +1,32 @@
+node_modules/
+.pnpm-store/
+dist/
+build/
+coverage/
+.turbo/
+.data/
+*.log
+.DS_Store
+
+# Prisma generated client
+packages/db/src/generated/
+
+# env
+.env
+.env.*
+!.env.example
+
+# Expo
+.expo/
+apps/app/web-build/
+apps/app/ios/
+apps/app/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Playwright
+test-results/
+playwright-report/

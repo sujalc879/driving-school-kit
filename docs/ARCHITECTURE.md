@@ -1,0 +1,377 @@
+# Driving School SaaS — System Architecture v3
+
+Dec 7, 2026 · @Sanket
+
+This file is the **source of truth** for what the product does. `docs/DECISIONS.md` records why each choice was made. `docs/BUILD_GUIDE.md` gives the build order. If code and this file disagree, the code is wrong, or this file must be updated in the same change.
+
+## What changed from v2
+
+| # | Change | Why |
+| --- | --- | --- |
+| 1 | **Each school connects its own WhatsApp number** through Meta's Embedded Signup. We become a Meta *Tech Provider*. This replaces "one company number for all schools". | Meta requires one WhatsApp Business Account and number per business. A shared number sending for many schools risks being blocked. See `docs/RESEARCH_NOTES.md`. |
+| 2 | Schools can keep using their existing **WhatsApp Business app** on the same number ("coexistence"). Owners read and reply to students there, so the **in-app inbox moves to phase 2**. | It avoids building a chat client, and owners already know the app. |
+| 3 | **Each school pays Meta directly** for its WhatsApp messages. | Tech Providers don't have a credit line, so Meta bills the school. |
+| 4 | Tech stack chosen: TypeScript monorepo; Fastify API; PostgreSQL + Prisma; BullMQ workers; one Expo app for Android, iOS and web. | Needed before code can be written. See DECISIONS ADR-001 to ADR-013. |
+| 5 | v1 review gaps fixed: `school_id` on every tenant table; a voided receipt is kept as a new file, never an overwrite; undo of the last lesson; capped session generation with clash handling; school holidays; ticking a lesson with no session that day. | Correctness. See ADR-014 to ADR-016. |
+| 6 | Students under 18 need guardian details and guardian consent. | India's DPDP Rules require verifiable parental consent from May 2027, and some learners are 16–17. |
+| 7 | Create actions (admission, payment) carry a `client_request_id`, so a retry on a weak mobile network can't create duplicates. | Reliability on Indian mobile networks. |
+| 8 | Login sessions, push tokens, WhatsApp connection and per-school template status get their own tables (18 tables in total). The inbox table is removed for phase 1. | Needed by the new features. |
+
+## Summary and decisions
+
+We are building a multi-tenant SaaS product. Driving-school owners subscribe to it to manage trainers, students, fees and lessons. Students have no app; they receive WhatsApp messages from **their school's own number**. Anything marked *default* can be changed. Record the change in `docs/DECISIONS.md` if you do.
+
+| # | Topic | Decision | What it means for the build |
+| --- | --- | --- | --- |
+| 1 | Clients | Owner and Trainer = one Expo app on Android, iOS and web. Admin = web only (admin screens in the same app, blocked on native). Student = no app. | One codebase: `apps/app`. |
+| 2 | Student progress | A WhatsApp message each time the trainer ticks a lesson; no progress link | No student login or student pages anywhere. |
+| 3 | WhatsApp sender | **Each school's own number**, connected through Meta Embedded Signup. We are a Meta Tech Provider. | Per-school WhatsApp account, token and templates. Messages show the school's own name. |
+| 4 | Student replies | Arrive at the school's own number. *Default*: the owner reads and replies in the **WhatsApp Business app** (coexistence). The in-app inbox comes in phase 2. | Phase 1 stores inbound messages (for STOP handling and later use) but builds no inbox screen. |
+| 5 | Vehicles | Not scheduled | A slot = trainer + time only. |
+| 6 | Payments | Recorded only (cash / UPI), no gateway | A payment = amount, mode, optional UPI reference, note. A payment receipt, not a GST invoice. |
+| 7 | Courses | Each school sets its own courses and lesson lists; default 25 lessons | A course's lesson list is copied into the enrollment when a student enrolls. |
+| 8 | Schedule | A fixed daily slot for the whole course | Daily class sessions are generated from the enrollment's slot. |
+| 9 | Reschedule | The trainer phones the student, then records the change in the app. No WhatsApp message is sent. | Moves, cancellations and slot changes update the schedule only. |
+| 10 | Absence | Session marked absent; lesson count unchanged | The count only goes up when a lesson is ticked. |
+| 11 | School-side users | Owner only (one login per school) | No staff roles in v1. |
+| 12 | Trainers | Belong to exactly one school; English UI | `users.school_id` is fixed for trainers. |
+| 13 | Receipts | HTML template → Playwright PDF in a background job → S3 → WhatsApp document header | Worker has Chromium. |
+| 14 | Database | PostgreSQL + Redis (queue) + S3 (files) | Row-Level Security for tenant isolation. |
+| 15 | Business model | Flat subscription (to be confirmed). WhatsApp costs are paid by each school to Meta. | Admin tracks plan status and expiry per school. |
+| 16 | Tech stack | TypeScript everywhere: Fastify + Zod API, PostgreSQL + Prisma ORM, BullMQ, Expo Router, pnpm + Turborepo | See ADR-001 to ADR-013 and ADR-019. |
+| 17 | Fee reports | Owner sees and exports fee collection monthly, quarterly and yearly | Periods follow the Indian financial year (*default*). Export as Excel (.xlsx) or PDF. |
+| 18 | Push notifications | Owner and trainer apps get push notifications through the Expo push service | Covers failed messages, WhatsApp connection problems and schedule changes made by someone else. |
+| 19 | Minors | A student under 18 needs a guardian's name, phone and consent before WhatsApp messages are sent | DOB is required at admission. |
+
+## System overview
+
+```mermaid
+flowchart LR
+  subgraph Clients["apps/app (Expo)"]
+    OA[Owner: Android / iOS / web]
+    TA[Trainer: Android / iOS / web]
+    AW[Admin: web only]
+  end
+  Clients -->|HTTPS /v1| API[apps/api<br/>Fastify]
+  API --> PG[(PostgreSQL<br/>RLS)]
+  API --> RQ[(Redis<br/>BullMQ)]
+  RQ --> W[apps/worker]
+  W --> PG
+  W -->|receipts, exports| S3[(S3)]
+  W -->|send templates| META[Meta WhatsApp Cloud API<br/>one number per school]
+  W -->|push| EXPO[Expo push service]
+  META -->|status + inbound webhooks| API
+  OWNERPHONE[Owner's WhatsApp Business app] <-->|coexistence: same number| META
+```
+
+- The API never calls Meta, renders a PDF or sends a push notification while a user waits.
+- **Outbox rule.** Every side effect first gets a database row in the same transaction as the change that caused it. The rows are `messages.status = queued`, `receipt_files.render_status = pending`, and so on. After the commit, the API adds a BullMQ job. A sweeper runs every minute and re-queues any row stuck for more than 2 minutes, so a crash between commit and enqueue loses nothing.
+- The worker also runs the scheduled jobs: session generation (00:30 IST), subscription expiry (00:45 IST), WhatsApp health check (hourly) and the outbox sweeper (every minute).
+
+## Roles and permissions
+
+| Role | Uses | Logs in with | Can do | Cannot do |
+| --- | --- | --- | --- | --- |
+| Admin (our company) | Web | Email + password + TOTP 2FA | Create, suspend and expire schools; set plan and expiry; create owner logins; manage template *definitions*; see each school's WhatsApp connection and template status; see message logs and audit logs across schools; impersonate a school read-only for support | Edit a school's payments or receipts; send WhatsApp messages as a school |
+| Owner (one per school) | App + web | Phone or email + password | Full CRUD on trainers, students, courses, enrollments and holidays; record payments and void receipts; view and export fee reports; resend failed messages; see the schedule and reschedule any class; connect WhatsApp; edit school profile, logo, receipt prefix and working days | See other schools; edit or delete an issued receipt (only void it) |
+| Trainer | App + web | Phone + password (the owner sets the first one; it must be changed at first login) | See own students and today's schedule; call a student; tick lessons (with undo); mark absences; reschedule own students' classes after calling them | See fees, payments or balances; see other trainers' students; see reports |
+| Student | WhatsApp only | No login | Receives messages; can reply to the school's number | Everything else |
+
+- Passwords instead of OTP in v1, to avoid paying for login messages.
+- Deactivating a trainer revokes all their sessions at once. The API checks `is_active` on every request. Their active enrollments must be reassigned first.
+
+## Data model (PostgreSQL)
+
+There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
+
+| Table | Key columns | Notes |
+| --- | --- | --- |
+| schools | id, name, address, phone_e164, logo_key, receipt_prefix, working_days smallint[] (ISO weekdays, default {1,2,3,4,5,6}), plan_status (trial / active / expired / suspended), plan_expires_at | One row per customer. Expired = read-only. |
+| users | id, school_id (null for admins), role (admin / owner / trainer), name, phone_e164 (unique), email (unique), password_hash, is_active, must_change_password, totp_secret_enc (admins) | Login lookups go through a `SECURITY DEFINER` function, because login happens before any school context exists. |
+| auth_sessions | id, user_id, school_id, platform (web / android / ios), refresh_hash, created_at, last_used_at, expires_at, revoked_at | One row per logged-in device. Refresh tokens rotate; reuse of an old token revokes the session. |
+| device_tokens | school_id, user_id, platform, expo_push_token, app_version, last_seen_at | Deleted on logout, on deactivation, and when Expo reports the token invalid. |
+| whatsapp_accounts | school_id (unique), waba_id, phone_number_id (unique), display_phone, display_name, business_token_enc, is_coexistence, status (connecting / connected / action_needed / disconnected), status_reason, quality_rating, connected_at, last_checked_at | Filled by the Embedded Signup flow (flow H). The token is encrypted with AES-256-GCM using `DATA_ENCRYPTION_KEY`. |
+| whatsapp_templates | school_id, name, language, version, meta_template_id, status (pending / approved / rejected / paused / disabled), reject_reason, updated_at | Unique (school_id, name, language). The same 5 definitions are created in every school's account. |
+| courses | school_id, name, fee_paise, class_minutes (default 30), is_active | |
+| course_lessons | school_id, course_id, seq, title | New courses start with the 25 default lessons. |
+| students | school_id, name, phone_e164, wa_user_id, dob (required), whatsapp_opt_in, opt_in_at, opted_out_at, guardian_name, guardian_phone_e164, guardian_consent_at, address, extra jsonb, archived_at | Unique (school_id, phone_e164). `wa_user_id` holds WhatsApp's business-scoped user ID (BSUID). Under 18: guardian fields and `guardian_consent_at` are required before any template is sent. |
+| enrollments | school_id, student_id, course_id, trainer_id, fee_paise, discount_paise, lessons_total, slot_start time, slot_minutes, start_date, status (active / completed / cancelled), client_request_id | Fee and lessons are *copied* from the course. Unique (school_id, client_request_id). |
+| enrollment_lessons | school_id, enrollment_id, seq, title, completed_at, completed_by, session_id (nullable) | The student's own checklist. |
+| class_sessions | school_id, enrollment_id, trainer_id, generated_for date (nullable), starts_at, ends_at, status (scheduled / completed / absent / cancelled / needs_attention), moved_from, reason, cancel_cause (manual / trainer_unavailable / course_completed / holiday), changed_by | Unique (enrollment_id, generated_for) where generated_for is not null, which makes generation idempotent. Moving a session keeps `generated_for`. |
+| school_holidays | school_id, date, reason | Unique (school_id, date). Generation skips these dates. |
+| payments | school_id, enrollment_id, amount_paise, mode (cash / upi), upi_ref, paid_on date, note, recorded_by, receipt_no, status (valid / void), void_reason, voided_at, client_request_id | Never updated except to void. Unique (school_id, receipt_no) and (school_id, client_request_id). Index (school_id, paid_on). |
+| receipt_counters | school_id, fy (e.g. `2026-27`), last_no | Gap-free numbers per school per financial year. |
+| receipt_files | school_id, payment_id, kind (original / void), pdf_key, sha256, render_status (pending / ready / failed), created_at | A void creates a **new** row and file. The original is never overwritten. |
+| messages | school_id, student_id, direction (in / out), kind (template / text / system), template_name, params jsonb, body, related_type, related_id, idempotency_key (unique), wa_message_id, wa_user_id, status (queued / skipped / sent / delivered / read / failed), skip_reason, error_code, send_after | Every WhatsApp message in either direction. Outbound rows are the outbox. |
+| audit_log | school_id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at | Every create, update, void and delete on students, enrollments, class_sessions, payments, holidays and whatsapp_accounts. |
+
+### Rules the schema enforces
+
+- **Tenant isolation.** The API connects as `app_user`. Every request that touches tenant data runs inside `withSchool(schoolId, tx => …)`. This opens a Prisma interactive transaction and runs `select set_config('app.school_id', $1, true)`. Each tenant table has the following (hand-written SQL in its Prisma migration):
+
+  ```sql
+  ALTER TABLE <t> ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE <t> FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON <t> TO app_user
+    USING (school_id = nullif(current_setting('app.school_id', true), '')::uuid)
+    WITH CHECK (school_id = nullif(current_setting('app.school_id', true), '')::uuid);
+  CREATE POLICY platform_access ON <t> TO app_admin USING (true) WITH CHECK (true);
+  ```
+
+  - If the setting is missing, the comparison is null, so **no rows are visible**: the check fails closed.
+  - `app_admin` is a separate login role, used only by admin routes and by job schedulers that list schools.
+  - Neither role has `BYPASSRLS`, which also keeps this working on AWS RDS.
+- **Cross-tenant references are impossible.** Child tables use composite foreign keys, e.g. `FOREIGN KEY (school_id, enrollment_id) REFERENCES enrollments (school_id, id)`. Every parent therefore has `UNIQUE (school_id, id)`.
+- **Balance is always calculated, never stored:** `fee_paise − discount_paise − sum(valid payments)`. The API refuses a payment larger than the balance and any amount ≤ 0.
+- **Receipt numbers** are taken in the same transaction as the payment:
+
+  ```sql
+  INSERT INTO receipt_counters (school_id, fy, last_no) VALUES ($1, $2, 1)
+  ON CONFLICT (school_id, fy) DO UPDATE SET last_no = receipt_counters.last_no + 1
+  RETURNING last_no;
+  ```
+
+  The result is formatted as `PREFIX/2026-27/0001`. The Indian financial year runs from 1 April to 31 March, and the FY comes from `paid_on`.
+- **No trainer double-booking:**
+
+  ```sql
+  CREATE EXTENSION IF NOT EXISTS btree_gist;
+  ALTER TABLE class_sessions ADD CONSTRAINT no_trainer_overlap
+    EXCLUDE USING gist (trainer_id WITH =, tstzrange(starts_at, ends_at) WITH &&)
+    WHERE (status IN ('scheduled', 'completed'));
+  ```
+
+- **Deleting a student with payments archives them** (`archived_at`). A student with no payments can be hard-deleted.
+- **Idempotency.**
+  - `messages.idempotency_key` is unique, e.g. `lesson:<enrollment_lesson_id>`, `receipt:<payment_id>` or `course_completed:<enrollment_id>`.
+  - `client_request_id` (a UUID the app creates once per form submission) is unique per school on enrollments and payments. A repeated request returns the original result.
+
+## Key flows
+
+### A. Admission with first payment
+
+1. The owner fills one form: student details, DOB, the WhatsApp consent checkbox, course (fee and lesson count fill in; a discount can be entered), trainer, start date and daily slot.
+   - For a student under 18, guardian name, guardian phone and a guardian-consent checkbox are also required.
+   - The slot picker only shows that trainer's free times.
+   - The first payment (amount + cash/UPI) is optional.
+2. The API runs **one transaction**:
+   - It creates the student and the enrollment, and copies the lesson list.
+   - If there is a payment, it inserts it with the next receipt number and a `receipt_files` row (`pending`).
+   - It generates sessions (flow D). The overlap constraint rejects a clash, which is returned as a clear error.
+   - It inserts the `admission_receipt` message row (`queued`) and writes audit rows.
+3. After the commit it adds a `receipt.render` job, a push to the trainer ("New student: Ravi, daily 7:00 AM from 8 Dec"), and returns.
+4. The worker renders the receipt HTML: logo, address, receipt number, student, course, amount, amount in words in Indian numbering (lakh/crore), mode, total fee, paid so far and balance. Playwright prints it to PDF. The file goes to S3 at `schools/{school_id}/receipts/{fy}/{receipt_no}.pdf`, and its sha256 is stored.
+5. The worker sends `admission_receipt` with the PDF as the document header, using a signed URL valid for 1 hour. If there was no payment, it uses the variant without a header (see the template table).
+6. Status webhooks update the message row. A failure is retried 3 times with back-off, then the owner gets a push and the receipt shows **Resend**.
+7. **No consent, opted out, under 18 without guardian consent, or WhatsApp not connected:** the message row is `skipped` with a `skip_reason`. The receipt is still generated, and the owner can download or share it.
+
+### B. Later payment
+
+The owner taps **Record payment**. The screen shows total fee, paid so far and balance. Steps 2–7 of flow A then run with `payment_receipt`.
+
+### C. Void a wrong receipt
+
+1. The owner taps **Void** and enters a reason. The payment becomes `void`, the balance is recalculated, and an audit row is written.
+2. A new `receipt_files` row (`kind = void`) is rendered with a VOID watermark and saved as `…/{receipt_no}-void.pdf`. The original file and hash stay untouched. Nothing is sent to the student by default.
+3. The owner records the correct payment, which gets a new number.
+
+### D. Daily schedule
+
+**In one sentence:** each student has the same class time every working day. The system keeps the next 7 working days booked, but never more sessions than the lessons left, and stops when the last lesson is ticked.
+
+1. **When it runs.** Generation runs at admission, every night at 00:30 IST for every active enrollment, and right after a holiday is added or a slot is changed.
+2. **How many sessions.** `remaining = lessons_total − ticked lessons − future scheduled sessions`. It creates up to `remaining` sessions, on working days that aren't holidays, within the next 7 working days, at the enrollment's slot. Each one gets `generated_for = that date`. The unique index makes a re-run harmless.
+3. **Clash.** If a generated session clashes with another session of the same trainer (usually a one-day move), the generator inserts it with status `needs_attention` instead. That status is outside the overlap constraint. The owner sees it on Home and resolves it by moving or cancelling the class.
+4. **Absence.** A missed class doesn't count as a lesson. The course simply runs one day longer.
+5. **Completion.** When the last lesson is ticked, future sessions are cancelled with `cancel_cause = course_completed` (flow E).
+
+**Example.** Ravi joins a 25-lesson course on Mon 8 Dec, daily at 7:00 AM with Suresh. The school works Monday to Saturday.
+
+| When | What happens | Lessons done |
+| --- | --- | --- |
+| Admission | Sessions created for Mon 8 to Mon 15 (7 working days, Sunday skipped) | 0 |
+| Mon 8 | Lesson 1 ticked | 1 |
+| Tue 9 | Ravi absent | 1 |
+| Each night | The window rolls forward one working day | — |
+| Near the end | With 3 lessons left and 3 sessions scheduled, nothing new is created | 22 |
+| Lesson 25 ticked | Enrollment completed; any later sessions cancelled | 25 |
+
+### E. Lesson tick
+
+1. The trainer taps a student in Today. The checklist opens with the next unticked lesson highlighted.
+2. **Tick.** The API sets `completed_at` and `completed_by`. If the student has a session today, it is marked completed and linked through `session_id`. If not, the lesson is still recorded with `session_id = null` (an extra class).
+   - The `lesson_completed` message row is created with `send_after = now + 60 s`.
+   - An **Undo** bar shows for 60 seconds.
+3. **Undo** within 60 s clears the tick, puts the session back to `scheduled`, and marks the message `skipped` (`skip_reason = undone`).
+4. Ticking a second lesson in the same class asks for confirmation. Lessons can be ticked out of order.
+5. **Last lesson.**
+   - The enrollment is marked completed.
+   - Future sessions are cancelled with `cancel_cause = course_completed`.
+   - `course_completed` is queued, also with `send_after = now + 60 s`. It mentions any balance due.
+   - **Undo of the last lesson** reverses all of this: the enrollment goes back to active, the sessions cancelled for completion go back to scheduled, and both messages are skipped.
+
+### F. Absence
+
+The trainer taps **Absent**. The session becomes `absent`, and the lesson count doesn't change. No message is sent.
+
+### G. Reschedule (trainer calls the student)
+
+1. **Call.** The trainer taps **Call**, which opens the dialler (`tel:` link). On the web, the number is shown with a click-to-call link.
+2. **Record.** The trainer picks one of three options:
+   - **Move this class:** pick a new date and time from the free slots. `moved_from` keeps the old time.
+   - **Cancel this class:** pick a reason. This sets `cancel_cause = trainer_unavailable` or `manual`.
+   - **Change daily time:** pick a new slot and the date it starts. All future `scheduled` sessions from that date are regenerated.
+3. The change is saved with `changed_by` and an audit row. **No WhatsApp message is sent.** The confirmation says: "No message will be sent. Make sure you've told the student."
+4. The owner can do the same for any trainer. When the owner changes a trainer's class, that trainer gets a push.
+
+### H. Connect WhatsApp (once per school)
+
+1. The owner opens **Settings → WhatsApp → Connect**. This runs on the web, because it needs Meta's JavaScript SDK popup. In the app, the button opens the web page in the browser.
+2. Meta's **Embedded Signup** runs:
+   - The owner logs in with Facebook and picks or creates their business portfolio.
+   - *Default:* they choose **"Connect my existing WhatsApp Business app"** (coexistence) and confirm with the code shown in their app.
+   - Otherwise they register a new number that is not on WhatsApp.
+   - The display name is the school's name.
+3. The browser receives `code`, `waba_id` and `phone_number_id`. The API then:
+   - exchanges the code for a business token (server-side, using the app secret) and stores it encrypted;
+   - subscribes our app to the school's WhatsApp account webhooks;
+   - registers the number (new numbers only);
+   - creates the 5 templates in that account;
+   - sets the status to `connecting`.
+4. A checklist on the screen shows three items:
+   - *Templates approved*, which the worker polls.
+   - *Payment method added in Meta*, with a link to Meta Business Suite. Tech Provider clients pay Meta directly.
+   - *Send a test message to my phone*.
+   When all three pass, the status becomes `connected`.
+5. **Until `connected`, outbound messages are `skipped`** (`skip_reason = whatsapp_not_connected`), not held back. Stale lesson messages are worse than none.
+6. An hourly health check reads the quality rating, number status and template status. Problems set `action_needed`, push the owner, and show on Admin.
+
+### I. Inbound messages and opt-out
+
+1. Meta's webhook arrives at `POST /v1/webhooks/whatsapp`. The `X-Hub-Signature-256` HMAC is verified over the raw body with the app secret, the payload is stored, and we return 200 at once. Processing happens in a job.
+2. `metadata.phone_number_id` identifies the school. The student is matched by phone number or by `wa_user_id` (BSUID). The phone number may be missing for users who adopt WhatsApp usernames, so we store the BSUID whenever we see it and handle the `user_changed_user_id` system webhook.
+3. Status updates change `messages.status`.
+4. A text equal to STOP, UNSUBSCRIBE or "बंद" (case- and space-insensitive) sets `opted_out_at`. No further templates go to that student at this school. The owner sees an "Opted out" badge.
+5. Other inbound text is stored (`direction = in`). The owner reads and replies in their **WhatsApp Business app**. There is no in-app inbox in phase 1.
+
+### J. Subscription expiry
+
+A daily job marks a school `expired` once `plan_expires_at` has passed. An expired school can log in and view and export everything, but can't write, and no messages are sent. The Admin reactivates it by extending the expiry date.
+
+### K. Fee collection report
+
+1. The owner picks **Monthly**, **Quarterly** or **Yearly**, then the period.
+2. Periods follow the Indian financial year:
+   - Q1 is Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec and Q4 Jan–Mar.
+   - The year runs Apr–Mar.
+   - Breakdown rows: by day (monthly view), or by month (quarterly and yearly views).
+3. The report shows total collected, the cash/UPI split, the number of receipts, the breakdown rows, a split by course, and the receipts list. Voided receipts are listed separately and excluded from totals.
+4. Only `valid` payments with `paid_on` inside the period count.
+5. **Export** to Excel (Summary sheet + Receipts sheet) or PDF. A `report.export` job saves the file under `schools/{school_id}/exports/` (deleted after 24 h) and returns a signed URL. The app opens the share sheet.
+
+```sql
+SELECT date_trunc('month', paid_on)::date AS bucket, mode,
+       count(*) AS receipts, sum(amount_paise)::bigint AS collected_paise
+FROM payments
+WHERE status = 'valid' AND paid_on >= $1 AND paid_on < $2
+GROUP BY 1, 2 ORDER BY 1;   -- RLS adds the school filter
+```
+
+### L. Holidays
+
+The owner adds a holiday date with a reason (e.g. Diwali). `scheduled` sessions on that date are cancelled with `cancel_cause = holiday`, generation tops up the window again, and affected trainers get a push. Removing a holiday regenerates sessions for that date.
+
+## WhatsApp design
+
+- **Model.** We register as a Meta **Tech Provider**. Each school connects its own WhatsApp account through Embedded Signup, and we act for it with a business token scoped to that school.
+  - Meta's onboarding limit is low until our company completes business verification, App Review and access verification. After that, it rises to 200 new businesses per 7 days.
+  - Each school adds its own payment method in Meta and is billed by Meta.
+- **Coexistence (default).** The school keeps its WhatsApp Business app on the same number. Messages the owner sends from the app stay free; messages we send through the Cloud API are charged by Meta. The app must be opened at least once every 13 days, or the connection lapses.
+- **Templates.** There are 5 **Utility** templates, created automatically in each school's account. The sender is the school, so bodies don't repeat the school name.
+
+| Template | Sent when | Header | Body (draft; variables in braces) |
+| --- | --- | --- | --- |
+| admission_receipt | Admission with a payment | PDF receipt | Hi {student}, welcome! We received ₹{amount} ({mode}) for {course}. Receipt {receipt_no}. Balance: ₹{balance}. Your class: daily at {slot_time} from {start_date} with {trainer}. |
+| admission_welcome | Admission with no payment | none | Hi {student}, welcome! You are enrolled in {course}. Your class: daily at {slot_time} from {start_date} with {trainer}. Fee due: ₹{balance}. |
+| payment_receipt | A later payment | PDF receipt | Hi {student}, we received ₹{amount} ({mode}). Receipt {receipt_no}. Total paid ₹{paid} of ₹{fee}. Balance: ₹{balance}. |
+| lesson_completed | Lesson ticked (after 60 s) | none | Hi {student}, lesson {done} of {total}, "{lesson_title}", is complete. {remaining} lessons to go. |
+| course_completed | Last lesson ticked (after 60 s) | none | Congratulations {student}! You have completed all {total} lessons. Fee status: {fee_status}. |
+
+- **Rules.**
+  - Utility, never marketing: no offers, discounts or referral asks, or Meta re-categorises the template as marketing.
+  - Send only if `whatsapp_opt_in`, no `opted_out_at`, guardian consent for under-18s, and the school's account is `connected`.
+  - Template names are versioned. To change wording, create `lesson_completed_v2`, wait for approval, then switch.
+- **Cost (paid by the school).**
+  - Meta charges per delivered template message. From 1 Oct 2026, utility templates are charged even inside the 24-hour window.
+  - Published India utility rates are about ₹0.115–0.145 per message, plus 18% GST. Check Meta's INR rate card before quoting it to schools.
+  - About 28 messages per student comes to roughly ₹4–5 per student.
+
+## Screens
+
+### Trainer (app + web, mobile-first)
+
+1. **Today**: a timeline of today's classes. Each card shows the time, the student, "Lesson 8 of 25" with a progress bar, **Call**, **Tick lesson** and **Absent**. Finished classes turn grey.
+2. **Student checklist**: numbered lessons, ticked ones with their date, the next one highlighted. One tap ticks, then the 60 s Undo bar appears.
+3. **Reschedule**: **Call student**, then *Move this class* / *Cancel this class* / *Change daily time*, with free slots only. The confirmation says no message is sent.
+4. **My students**: active students with progress, sorted by slot time.
+
+Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data anywhere, high contrast for sunlight.
+
+### Owner (app + web)
+
+1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
+2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.
+3. **Student profile**: details, guardian (if under 18), consent status, enrollment, checklist (read-only with an override), payments with receipt status (Sent / Delivered / Failed / Skipped, Resend, Download/Share, Void), message history, **Call**.
+4. **Trainers**: add, edit, deactivate, reset password; each trainer's schedule.
+5. **Schedule**: a day/week grid on wide screens and a day list on a phone. Move, cancel or change time for any class.
+6. **Courses**: fee, class length, editable lesson list.
+7. **Fee collection**: Monthly / Quarterly / Yearly, period picker, totals, breakdown, receipts, Export.
+8. **Settings**: school profile, logo, receipt prefix, working days, **holidays**, **WhatsApp connection**, notifications.
+
+### Admin (web only)
+
+1. **Schools**: create a school and owner login, set plan and expiry, suspend.
+2. **School detail**: usage, WhatsApp connection, quality rating, template status, read-only impersonation.
+3. **Templates**: the template definitions and their status in every school.
+4. **Messages**: delivery log and failures across schools, plus dead-letter jobs.
+5. **Audit log**: search by school, user and entity.
+
+## Security, reliability and operations
+
+| Area | Decision |
+| --- | --- |
+| Tenant isolation | RLS forced on every tenant table; `withSchool()` everywhere; `school_id` only from the auth token; composite foreign keys; an automated cross-tenant test for every table and every endpoint. |
+| Auth | Argon2id password hashes. 15-minute JWT access token. Rotating refresh token stored hashed in `auth_sessions`: httpOnly, Secure, SameSite=Lax cookie on the web; Keychain/Keystore via `expo-secure-store` in the app. Login rate limit of 5 tries per 15 min per phone/IP. TOTP for admins. |
+| Secrets | AWS Secrets Manager in production; `.env` locally (never committed). Per-school Meta tokens encrypted at rest. |
+| Personal data (DPDP) | The school is the *data fiduciary* and we are its *data processor*: say so in the Terms and the data-processing agreement. Collect only what the forms need. Record consent and guardian consent. Let the owner delete a student with no payments. Have a breach-response runbook. Core DPDP obligations apply from 13 May 2027. |
+| Files | Private S3 bucket, encryption on, signed URLs (1 h). Exports deleted after 24 h. S3 versioning on the receipts prefix. |
+| Webhooks | Verify `X-Hub-Signature-256`; respond 200 quickly; process in a job; dedupe by `wa_message_id`. |
+| Jobs | Idempotent; 3 retries with exponential back-off; dead-letter list on Admin; outbox sweeper. |
+| Push | Expo push service; remove invalid tokens; never put fee amounts in a trainer's notification. |
+| App releases | One versioned API (`/v1`). Each app sends `X-App-Version`, and the API can return `426` to force an update. EAS Build and EAS Submit. Back up signing credentials. |
+| Time | UTC in the database; Asia/Kolkata for display and date logic; all "today" logic goes through one clock helper that tests can control. |
+| Backups | RDS automated backups with point-in-time recovery (7–14 days). |
+| Monitoring | Sentry for API, worker and app; alerts on queue depth, dead letters and WhatsApp `action_needed`. |
+| Hosting | AWS Mumbai (ap-south-1). Pilot: RDS PostgreSQL, one EC2 running API + worker + Redis with Docker Compose behind Caddy (TLS), S3, and the web build on S3 + CloudFront. Move to ECS when needed. |
+
+## Phase 1 scope and open decisions
+
+| In phase 1 | Phase 2 or later |
+| --- | --- |
+| Admin: schools, owners, plans, template definitions, per-school WhatsApp status, message log, audit | Automatic subscription billing; online fee collection |
+| Owner: trainers, courses, students (with guardian consent), enrollments, payments, receipts, schedule, holidays, fee reports, WhatsApp connect | In-app inbox; staff roles; branches |
+| Trainer: Today, tick + undo, absent, call + reschedule, my students | Offline ticking |
+| One Expo app on Android, iOS and web; push notifications | Regional languages; OTP login |
+| 5 utility templates per school (admission has two variants), delivery tracking, resend | `class_missed`, fee reminders, optional reschedule message |
+| PDF receipts, void, Excel/PDF fee exports | GST invoices; charts |
+
+**Open decisions** (none block milestones M0–M6):
+
+- [ ] Confirm the per-school WhatsApp model (ADR-009). The alternative is a shared number, which we advise against.
+- [ ] Tech Provider directly, or a Multi-Partner Solution with an Indian Solution Partner whose credit line spares schools from adding a card in Meta.
+- [ ] iOS in the first release, or Android + web first.
+- [ ] Fee report periods: financial year (default) or calendar year.
+- [ ] Subscription price.
+- [ ] Data retention periods for students and receipts (take legal advice).
+- [ ] Whether any pilot school needs GST invoices.
+- [ ] Branches per school (would add `branch_id`).

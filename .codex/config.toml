@@ -1,0 +1,6 @@
+# Project defaults for Codex. Loaded only after you mark this project as trusted.
+# Personal settings (model, provider, notifications) belong in ~/.codex/config.toml.
+
+# Ask before risky actions; edit freely inside the repo.
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"

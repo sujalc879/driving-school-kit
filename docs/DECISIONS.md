@@ -1,0 +1,166 @@
+# Decisions (ADR log)
+
+Each entry records a choice, the reason for it, and what would make us change it. **Codex: append new ADRs at the end with the next number; never rewrite an accepted one. Supersede it with a new ADR instead.** Status values: Accepted, Proposed (needs the owner's OK), Superseded by ADR-xxx.
+
+---
+
+## ADR-001 · TypeScript monorepo with pnpm workspaces + Turborepo
+**Status:** Accepted · 2026-12-07
+**Decision:** One repository holds `apps/api`, `apps/worker`, `apps/app` and `packages/{db,shared,integrations}`. Package scope `@ds/`. Node.js current LTS, pinned in `.nvmrc` and in `engines`.
+**Why:** One language end to end. The API contract (Zod schemas) is shared by server and app. A coding agent can change a field in one place and have type errors show every place that must follow.
+**Revisit if:** the team grows and wants separate deploy cadences per app (still possible inside a monorepo).
+
+## ADR-002 · API: Fastify + Zod, REST under /v1
+**Status:** Accepted
+**Decision:** Fastify with `fastify-type-provider-zod`. Schemas live in `@ds/shared/contract`. JSON REST, cursor pagination, one error shape.
+**Why:** Fastify is light and fast with a good plugin model (auth, rate limits, raw body for webhooks). Plain REST suits the native app, the web build and any future native rewrite.
+**Rejected:** NestJS (more ceremony than this size of app needs); tRPC (ties the clients to TypeScript and makes public webhooks awkward).
+
+## ADR-003 · PostgreSQL + Drizzle ORM; tenant isolation with forced RLS and three roles
+**Status:** Superseded by ADR-019 (ORM changed to Prisma; the RLS and role design below still applies)
+**Decision:** PostgreSQL (latest version supported by AWS RDS at M1). Drizzle schema + drizzle-kit migrations, plus hand-written SQL migrations for RLS, `btree_gist` and the exclusion constraint. Roles: `app_owner` (migrations), `app_user` (tenant policy), `app_admin` (platform policy). No `BYPASSRLS`. Tenant context via transaction-local `set_config('app.school_id', …, true)` inside `withSchool()`.
+**Why:** Drizzle is SQL-first, so RLS and constraints stay visible. Transaction-local settings are safe with connection pools. Per-role policies avoid `BYPASSRLS`, which managed Postgres may restrict.
+**Revisit if:** query patterns become too complex for Drizzle (use raw SQL via `tx.execute(sql…)`, which is allowed).
+
+## ADR-004 · One Expo app for owner, trainer and admin
+**Status:** Accepted
+**Decision:** Expo (the latest stable SDK at M0) with Expo Router. Owner and trainer route groups on Android, iOS and web. The admin route group is web-only. Web output is a single-page app. EAS Build / Submit / Update.
+**Why:** It meets "app and website for owner and trainer" with one codebase. Expo publishes official agent skills and a Codex plugin (`codex plugin add expo@openai-curated`), which helps Codex follow current Expo practice.
+**Revisit if:** the admin panel grows into heavy data tables. Then split it into its own web app.
+
+## ADR-005 · Background work: BullMQ + Redis, with an outbox
+**Status:** Accepted
+**Decision:** BullMQ queues in `apps/worker`. Side effects are recorded as database rows in the same transaction (outbox). Jobs are enqueued after commit, and a sweeper re-enqueues stuck rows every minute.
+**Why:** The user never waits on Meta, PDFs or push. No message is lost if the API crashes between commit and enqueue.
+
+## ADR-006 · Documents: Playwright HTML→PDF; exceljs for Excel
+**Status:** Accepted
+**Decision:** Receipts and PDF reports are HTML templates printed by Playwright Chromium in the worker. Excel exports use exceljs.
+**Why:** HTML templates are easy to brand and change. Chromium renders ₹ and Indian names correctly with bundled Noto fonts.
+
+## ADR-007 · Push notifications: Expo push service
+**Status:** Accepted
+**Decision:** `expo-notifications` in the app and `expo-server-sdk` in the worker.
+**Why:** One API for FCM and APNs, and token handling is done for us.
+
+## ADR-008 · Authentication built in-house
+**Status:** Accepted
+**Decision:** Argon2id (`@node-rs/argon2`) password hashes. 15-minute JWT access tokens (`jose`). Rotating refresh tokens stored hashed in `auth_sessions`, with reuse detection. TOTP (`otpauth`) for admins. Web uses an httpOnly cookie; native uses `expo-secure-store`.
+**Why:** The needs are simple (phone/email + password, three roles), and an external auth provider would add cost and a dependency on a vendor outside India.
+**Revisit if:** OTP login is added (phase 2). Then consider a provider, or WhatsApp authentication templates.
+
+## ADR-009 · WhatsApp: each school's own number via Tech Provider + Embedded Signup; coexistence by default; inbox deferred
+**Status:** Proposed. Needs the product owner's OK; it supersedes v2 decisions 3 and 4.
+**Decision:**
+- We register as a Meta Tech Provider. Each school connects its own WhatsApp account through Embedded Signup (v4), by default keeping its WhatsApp Business app on the same number (coexistence).
+- We store a per-school business token, encrypted.
+- The templates are created in each school's account.
+- Each school pays Meta directly.
+- Phase 1 has no in-app inbox: owners reply from the WhatsApp Business app.
+**Why:** Meta's policy is one WhatsApp Business Account and number per business; a shared number sending for many businesses risks enforcement against all of them. Per-school numbers also give each school its own quality rating and messaging limit, and make inbound routing trivial (`phone_number_id` → school). See `docs/RESEARCH_NOTES.md` §1.
+**Costs:**
+- Meta business verification, App Review and access verification for our company, all of which take time. Start in week 1.
+- Each school must add a payment method in Meta.
+- The coexistence app must be opened at least every 13 days.
+**Alternative:** a Multi-Partner Solution with an Indian Solution Partner (BSP), whose credit line spares schools from adding a card. Revisit if pilot schools struggle with Meta billing.
+
+## ADR-010 · Files: S3 in production, local disk in dev/test
+**Status:** Accepted
+**Decision:** `@ds/integrations/storage` with drivers `s3` (AWS SDK v3, presigned URLs) and `local` (files under `.data/storage`, served by the API in dev only).
+**Why:** It keeps local development and Codex runs free of cloud accounts and third-party S3 emulators.
+
+## ADR-011 · Testing: Vitest against real Postgres; fakes for every external service
+**Status:** Accepted
+**Decision:**
+- Vitest everywhere.
+- Integration tests use the `driving_school_test` database, connect as `app_user`, and reset between files.
+- External services have fake drivers.
+- Web end-to-end tests with Playwright come in M9.
+**Why:** RLS bugs can only be caught against a real database. Fakes keep tests offline, which also suits Codex's sandbox (network off by default).
+
+## ADR-012 · Lint/format: Biome
+**Status:** Accepted
+**Decision:** Biome for lint and format across the monorepo. Expo's own lint (`npx expo lint`) may be added in `apps/app` if Expo requires it.
+**Why:** One fast tool and one config file.
+
+## ADR-013 · Hosting for the pilot: AWS Mumbai, simple shape
+**Status:** Accepted
+**Decision:**
+- RDS PostgreSQL (automated backups, PITR).
+- One EC2 instance running `api`, `worker` and Redis with Docker Compose behind Caddy (automatic TLS).
+- S3 for files; the web build on S3 + CloudFront.
+- Sentry for errors.
+- Images built by GitHub Actions and pushed to ECR.
+**Why:** It is the cheapest, simplest setup that still has managed backups and keeps data in India. Move to ECS Fargate + ElastiCache when one instance isn't enough.
+
+## ADR-014 · Schedule generation rules (fixes v1 gaps)
+**Status:** Accepted
+**Decision:**
+- Generate at most `remaining = lessons_total − ticked − future scheduled` sessions, within 7 working days, skipping `school_holidays`.
+- `generated_for` + a unique index make it idempotent.
+- A clash becomes `needs_attention` (outside the overlap constraint) for the owner to resolve.
+- Ticking with no session today records the lesson with `session_id = null`.
+
+## ADR-015 · Voided receipts are new files
+**Status:** Accepted
+**Decision:** A void adds a `receipt_files` row with `kind = void` and a new S3 key. The original file and hash are never changed.
+**Why:** Receipts are financial records, and the stored hash must keep proving the original wasn't altered.
+
+## ADR-016 · Undo covers the last lesson
+**Status:** Accepted
+**Decision:** Both `lesson_completed` and `course_completed` wait 60 s (`send_after`). Undoing the last tick re-activates the enrollment, restores sessions cancelled with `cancel_cause = course_completed`, and skips both messages.
+
+## ADR-017 · Minors and DPDP consent
+**Status:** Accepted
+**Decision:** DOB is required. For students under 18 (computed on the admission date in IST), guardian name, guardian phone and `guardian_consent_at` are required before any WhatsApp template is sent. We act as data processor; schools are data fiduciaries.
+**Why:** DPDP Rules require verifiable parental consent for children's data from May 2027, and 16–17-year-olds do enrol for gearless two-wheeler licences.
+**Note:** this is engineering's reading. Get legal review of the consent wording and the Terms before launch.
+
+## ADR-018 · Idempotent creates via client_request_id
+**Status:** Accepted
+**Decision:** Admission and payment requests carry a client-generated UUID. The database has a unique index `(school_id, client_request_id)`, and a repeat returns the original.
+**Why:** Mobile networks in India drop requests. Without this, a retry would mean a duplicate payment and receipt number.
+
+## ADR-019 · Prisma ORM instead of Drizzle
+**Status:** Accepted · 2026-12-07 · supersedes ADR-003 (ORM part only)
+**Decision:** The ORM is Prisma ORM (current major, v7), with these setup choices:
+- the `prisma-client` generator with a custom output path;
+- the `@prisma/adapter-pg` driver adapter;
+- connection URLs in `prisma.config.ts`.
+
+Everything else from ADR-003 stays: PostgreSQL, forced RLS, the `app_owner` / `app_user` / `app_admin` roles with per-role policies, no `BYPASSRLS`, and a transaction-local `app.school_id`.
+
+How it fits:
+- **Tenant context:** `withSchool()` = an interactive `$transaction(async tx => …)` that first runs `set_config('app.school_id', …, true)`. The raw clients are never exported.
+- **Migrations:** created with `prisma migrate dev --create-only`, reviewed, then extended with hand-written SQL for RLS policies, `btree_gist`, the exclusion constraint, partial unique indexes, CHECK constraints and SECURITY DEFINER functions. They are applied with `prisma migrate deploy` everywhere except local resets.
+- **Guard test:** a schema-guard test fails if a later migration drops any of those objects.
+- **Raw SQL:** tagged `$queryRaw` for the receipt counter, fee report aggregates and free-slot search. `BigInt` results are converted to `number`.
+- **Errors:** one mapper turns Postgres codes into app errors (`23P01` → `SLOT_TAKEN`, and so on).
+
+**Why:** the team prefers Prisma (its familiar schema language, migrations and typed client).
+
+**Known risks and their mitigations:**
+1. A query outside `withSchool` sees zero rows, which makes for confusing bugs. Mitigation: no raw client is exported, and RLS tests exist.
+2. Interactive transaction timeouts. Mitigation: keep transactions short, the outbox rule, and an explicit timeout for reports.
+3. Prisma may generate DROPs for objects it can't model. Mitigation: review every migration, plus the schema-guard test.
+4. Generic error codes from constraints. Mitigation: the error mapper, with tests.
+5. Setup changes between Prisma versions. Mitigation: pin the major version and follow Prisma's upgrade guide.
+
+**Revisit if:** the RLS transaction pattern causes performance problems under load.
+
+---
+
+## Approved dependencies
+
+Codex may use these without asking. Anything else needs approval and a new line here.
+
+| Area | Packages |
+| --- | --- |
+| Tooling (dev) | typescript, turbo, @biomejs/biome, vitest, tsx, @types/node, dotenv-cli |
+| API | fastify, @fastify/cookie, @fastify/cors, @fastify/helmet, @fastify/rate-limit, fastify-type-provider-zod, zod, jose, @node-rs/argon2, otpauth, @sentry/node |
+| DB | prisma (dev), @prisma/client, @prisma/adapter-pg, pg, @types/pg (dev), dotenv |
+| Jobs | bullmq, ioredis |
+| Worker | playwright (Chromium only), exceljs, expo-server-sdk, @aws-sdk/client-s3, @aws-sdk/s3-request-presigner, pdf-parse (dev) |
+| Shared | zod, date-fns, @date-fns/tz, libphonenumber-js |
+| App | expo and any `expo-*` package installed with `npx expo install`, expo-router, react-native-safe-area-context, react-native-screens, @tanstack/react-query, react-hook-form, @hookform/resolvers, @expo/vector-icons, @sentry/react-native |
+| E2E (dev) | @playwright/test |
