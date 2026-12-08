@@ -10,15 +10,23 @@ A multi-tenant app for Indian driving schools. Owners and trainers use one app o
 | Codex (or any coding agent) | `AGENTS.md`, then `docs/ARCHITECTURE.md` |
 | Anyone asking "why is it like this?" | `docs/DECISIONS.md` and `docs/RESEARCH_NOTES.md` |
 
-## Quick start (after milestone M0)
+## Run the M0 scaffold
 
 ```bash
-corepack enable && pnpm install
-cp .env.example .env
-docker compose up -d
-pnpm db:reset
+nvm install
+nvm use
+command -v corepack >/dev/null || npm install --global corepack
+corepack enable
+pnpm install --frozen-lockfile
+test -f .env || cp .env.example .env
+docker compose up -d --wait
+pnpm verify
 pnpm dev
 ```
+
+Open the web URL printed by Expo. The screen shows `API: ok` when both local services respond. To run the same screen on a phone, set `EXPO_PUBLIC_API_URL=http://<laptop-LAN-IP>:4000` in `.env`, restart `pnpm dev`, and open the Expo QR code on the same Wi-Fi with an SDK 58-compatible Expo Go client. The worker logs `heartbeat processed` every 30 seconds. The M0 screen opens without a login.
+
+`pnpm build` compiles the workspace and exports the web app. The `db:*` commands are stubs until M1.
 
 ## What's in this kit
 

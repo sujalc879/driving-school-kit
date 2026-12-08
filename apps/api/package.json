@@ -1,0 +1,21 @@
+{
+  "name": "@ds/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts",
+    "dev": "tsx watch src/index.ts"
+  },
+  "dependencies": {
+    "@ds/db": "workspace:*",
+    "@ds/shared": "workspace:*",
+    "@fastify/cors": "^11.0.0",
+    "fastify": "^5.6.0",
+    "fastify-type-provider-zod": "^6.0.0",
+    "ioredis": "^5.8.0",
+    "zod": "^4.1.0"
+  }
+}

@@ -1,0 +1,31 @@
+import { startHeartbeat } from "./heartbeat.js";
+
+async function main() {
+  const { queue, worker } = await startHeartbeat();
+
+  async function shutdown() {
+    // Redis can disappear while BullMQ is acknowledging the last job.
+    const deadline = setTimeout(() => {
+      console.error("Heartbeat worker shutdown timed out");
+      process.exit(1);
+    }, 10_000).unref();
+    try {
+      await Promise.all([worker.close(), queue.close()]);
+      clearTimeout(deadline);
+    } catch {
+      console.error("Could not close the heartbeat worker");
+      process.exitCode = 1;
+    }
+  }
+
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
+try {
+  await main();
+} catch {
+  // Redis errors can carry authentication command arguments.
+  console.error("Could not start the heartbeat worker");
+  process.exitCode = 1;
+}

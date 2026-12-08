@@ -1,0 +1,11 @@
+{
+  "name": "@ds/integrations",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts --passWithNoTests"
+  }
+}

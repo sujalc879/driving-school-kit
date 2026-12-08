@@ -1,0 +1,2 @@
+export const NOT_FOUND = "NOT_FOUND";
+export const SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE";

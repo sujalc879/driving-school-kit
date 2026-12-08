@@ -1,0 +1,19 @@
+{
+  "name": "@ds/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts"
+  },
+  "exports": {
+    "./time": "./src/time.ts",
+    "./contract": "./src/contract/index.ts",
+    "./errors": "./src/errors.ts"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  }
+}

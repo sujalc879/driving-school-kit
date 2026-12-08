@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Driving School",
+    "slug": "driving-school",
+    "scheme": "drivingschool",
+    "plugins": ["expo-router", "expo-status-bar"],
+    "web": {
+      "output": "single"
+    }
+  }
+}
