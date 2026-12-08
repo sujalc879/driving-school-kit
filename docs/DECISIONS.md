@@ -162,5 +162,5 @@ Codex may use these without asking. Anything else needs approval and a new line 
 | Jobs | bullmq, ioredis |
 | Worker | playwright (Chromium only), exceljs, expo-server-sdk, @aws-sdk/client-s3, @aws-sdk/s3-request-presigner, pdf-parse (dev) |
 | Shared | zod, date-fns, @date-fns/tz, libphonenumber-js |
-| App | expo and any `expo-*` package installed with `npx expo install`, expo-router, react-native-safe-area-context, react-native-screens, @tanstack/react-query, react-hook-form, @hookform/resolvers, @expo/vector-icons, @sentry/react-native |
+| App | react, react-native, react-dom, react-native-web, expo and any `expo-*` package installed with `npx expo install`, expo-router, react-native-safe-area-context, react-native-screens, @tanstack/react-query, react-hook-form, @hookform/resolvers, @expo/vector-icons, @sentry/react-native |
 | E2E (dev) | @playwright/test |

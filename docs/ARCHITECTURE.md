@@ -65,6 +65,9 @@ flowchart LR
 ```
 
 - The API never calls Meta, renders a PDF or sends a push notification while a user waits.
+- In M0 the Expo client displays `API: ok` after the public `GET /health` endpoint confirms PostgreSQL and Redis are reachable. A failed probe returns HTTP 503. The worker processes a Redis-backed heartbeat every 30 seconds.
+- When the device loses its network connection, the health screen shows “Offline — will retry”. It checks the API again when connectivity returns.
+- Unknown API routes return HTTP 404 with `error.code` set to `NOT_FOUND`, a message and an empty `details` object.
 - **Outbox rule.** Every side effect first gets a database row in the same transaction as the change that caused it. The rows are `messages.status = queued`, `receipt_files.render_status = pending`, and so on. After the commit, the API adds a BullMQ job. A sweeper runs every minute and re-queues any row stuck for more than 2 minutes, so a crash between commit and enqueue loses nothing.
 - The worker also runs the scheduled jobs: session generation (00:30 IST), subscription expiry (00:45 IST), WhatsApp health check (hourly) and the outbox sweeper (every minute).
 

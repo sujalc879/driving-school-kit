@@ -1,0 +1,31 @@
+{
+  "name": "driving-school-kit",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": "26.14.0"
+  },
+  "scripts": {
+    "dev": "dotenv -e .env -- turbo run dev --ui=stream",
+    "build": "dotenv -e .env -- turbo run build",
+    "lint": "biome check .",
+    "typecheck": "turbo run typecheck",
+    "test": "dotenv -e .env -- turbo run test",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test",
+    "db:generate": "echo 'Database operations arrive in M1 (stub).'",
+    "db:migration:new": "echo 'Database operations arrive in M1 (stub).'",
+    "db:migrate": "echo 'Database operations arrive in M1 (stub).'",
+    "db:seed": "echo 'Database operations arrive in M1 (stub).'",
+    "db:reset": "echo 'Database operations arrive in M1 (stub).'"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.0",
+    "@types/node": "^26.0.0",
+    "dotenv-cli": "^10.0.0",
+    "tsx": "^4.20.0",
+    "turbo": "^2.6.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.0"
+  }
+}
