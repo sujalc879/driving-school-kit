@@ -22,7 +22,7 @@ Someone trying the kit can start one development stack, open the Expo app in a b
 - [x] (2026-12-08 20:02 IST) Updated `apps/api/src/server.ts`, `packages/shared/src/errors.ts`, `packages/shared/src/contract/{errors,health,index}.ts` and `docs/ARCHITECTURE.md` for the 404 envelope. `apps/api/src/server.test.ts` failed with Fastify's default body before the fix. `pnpm verify` passed 15 tests afterward.
 - [x] (2026-12-08 20:03 IST) Corrected the generated guidance in `apps/app/AGENTS.md` to point to `apps/app/app/`. `pnpm verify` passed 15 tests.
 - [x] (2026-12-08 20:04 IST) Documented `EXPO_OFFLINE` in `.env.example`. Checked the SDK's parser with the example value (offline mode off) and with `1` (on). The fifth `pnpm verify` gate passed all 15 tests.
-- [ ] (2026-12-07 23:48 IST) Record the hosted GitHub Actions run after the owner publishes the branch and opens a PR.
+- [x] (2026-12-09 00:20 IST) Hosted CI passed for PR #1 against `main` at head `773738c`. [GitHub Actions run 48134854335](https://github.com/sujalc879/driving-school-kit/actions/runs/48134854335)
 
 ## Surprises & Discoveries
 
@@ -48,7 +48,7 @@ The initial Expo Go installation attempts lost the USB connection during APK tra
 
 ## Outcomes & Retrospective
 
-The root development command starts the API, worker and Expo together. Chrome and the physical Moto G54 both displayed `API: ok` during the original scaffold check. A clean Linux container also ran the CI install and verification commands with PostgreSQL and Redis. The review added coverage for safe worker failure, recovery from a lost network connection and the API's 404 response. Updated Expo bundles exported for web, Android and iOS. The GitHub-hosted run awaits the owner's PR.
+The root development command starts the API, worker and Expo together. Chrome and the physical Moto G54 both displayed `API: ok` during the original scaffold check. A clean Linux container also ran the CI install and verification commands with PostgreSQL and Redis. The review added coverage for safe worker failure, recovery from a lost network connection and the API's 404 response. Updated Expo bundles exported for web, Android and iOS. The successful hosted run on PR #1 completed the final M0 acceptance check.
 
 All five review fixes passed their individual verification runs against local PostgreSQL and Redis. The final run passed lint, all six package typechecks and 15 tests.
 
@@ -145,7 +145,9 @@ The initial `pnpm verify` failed with `ERR_PNPM_NO_IMPORTER_MANIFEST_FOUND`. The
 
 Chrome loaded `http://localhost:8081` and rendered `API: ok`. The live API returned HTTP 200 with `{"status":"ok"}`. After restarting the development stack the worker logged `heartbeat processed` again. Expo printed a scannable terminal QR code and the web URL `http://localhost:8081`. Generated with create-expo-app 5.1.10, the app uses Expo 58.1.1 and Expo Router 58.0.34. The production web bundle contains 934 modules.
 
-For the Linux replay, a fresh Node 26.14.0 container installed the frozen lockfile with pnpm 9.15.9 and ran `pnpm verify` against the test database as `app_user` and the Redis service. No local `.env` file or preinstalled workspace modules were present. Hosted run URL pending.
+For the Linux replay, a fresh Node 26.14.0 container installed the frozen lockfile with pnpm 9.15.9 and ran `pnpm verify` against the test database as `app_user` and the Redis service. No local `.env` file or preinstalled workspace modules were present.
+
+GitHub Actions recorded `success` on attempt 1. Both `pnpm install --frozen-lockfile` and `pnpm verify` passed. [Hosted verify job](https://github.com/sujalc879/driving-school-kit/actions/runs/48134854335/job/147720486514)
 
 On 8 Dec 2026 the Moto received HTTP 200 and `{"status":"ok"}` from the laptop over Wi-Fi. ADB opened the Expo Go project using the same LAN URL encoded by the QR code. Metro bundled for Android, and the device's UI hierarchy showed a visible `android.widget.TextView` containing `API: ok`.
 
