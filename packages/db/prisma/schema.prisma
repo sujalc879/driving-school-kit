@@ -1,0 +1,553 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  admin
+  owner
+  trainer
+
+  @@map("user_role")
+}
+
+enum Platform {
+  web
+  android
+  ios
+
+  @@map("platform")
+}
+
+enum PlanStatus {
+  trial
+  active
+  expired
+  suspended
+
+  @@map("plan_status")
+}
+
+enum WhatsappAccountStatus {
+  connecting
+  connected
+  action_needed
+  disconnected
+
+  @@map("whatsapp_account_status")
+}
+
+enum WhatsappTemplateStatus {
+  pending
+  approved
+  rejected
+  paused
+  disabled
+
+  @@map("whatsapp_template_status")
+}
+
+enum EnrollmentStatus {
+  active
+  completed
+  cancelled
+
+  @@map("enrollment_status")
+}
+
+enum ClassStatus {
+  scheduled
+  completed
+  absent
+  cancelled
+  needs_attention
+
+  @@map("class_status")
+}
+
+enum CancelCause {
+  manual
+  trainer_unavailable
+  course_completed
+  holiday
+
+  @@map("cancel_cause")
+}
+
+enum PaymentMode {
+  cash
+  upi
+
+  @@map("payment_mode")
+}
+
+enum PaymentStatus {
+  valid
+  void
+
+  @@map("payment_status")
+}
+
+enum ReceiptKind {
+  original
+  void
+
+  @@map("receipt_kind")
+}
+
+enum RenderStatus {
+  pending
+  ready
+  failed
+
+  @@map("render_status")
+}
+
+enum MessageDirection {
+  in
+  out
+
+  @@map("message_direction")
+}
+
+enum MessageKind {
+  template
+  text
+  system
+
+  @@map("message_kind")
+}
+
+enum MessageStatus {
+  queued
+  skipped
+  sent
+  delivered
+  read
+  failed
+
+  @@map("message_status")
+}
+
+model School {
+  id            String     @id @default(uuid()) @db.Uuid
+  name          String
+  address       String?
+  phoneE164     String?    @map("phone_e164")
+  logoKey       String?    @map("logo_key")
+  receiptPrefix String     @map("receipt_prefix")
+  workingDays   Int[]      @default([1, 2, 3, 4, 5, 6]) @map("working_days") @db.SmallInt
+  planStatus    PlanStatus @default(trial) @map("plan_status")
+  planExpiresAt DateTime?  @map("plan_expires_at") @db.Timestamptz(6)
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  users             User[]
+  authSessions      AuthSession[]
+  deviceTokens      DeviceToken[]
+  whatsappAccount   WhatsappAccount?
+  whatsappTemplates WhatsappTemplate[]
+  courses           Course[]
+  courseLessons     CourseLesson[]
+  students          Student[]
+  enrollments       Enrollment[]
+  enrollmentLessons EnrollmentLesson[]
+  classSessions     ClassSession[]
+  holidays          SchoolHoliday[]
+  payments          Payment[]
+  receiptCounters   ReceiptCounter[]
+  receiptFiles      ReceiptFile[]
+  messages          Message[]
+  auditLogs         AuditLog[]
+
+  @@index([planStatus, planExpiresAt])
+  @@map("schools")
+}
+
+model User {
+  id                 String   @id @default(uuid()) @db.Uuid
+  schoolId           String?  @map("school_id") @db.Uuid
+  role               UserRole
+  name               String
+  phoneE164          String?  @unique @map("phone_e164")
+  email              String?  @unique
+  passwordHash       String   @map("password_hash")
+  isActive           Boolean  @default(true) @map("is_active")
+  mustChangePassword Boolean  @default(false) @map("must_change_password")
+  totpSecretEnc      String?  @map("totp_secret_enc")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school             School?            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  authSessions       AuthSession[]      @relation("AuthSessionUser")
+  scopedAuthSessions AuthSession[]      @relation("ScopedAuthSessionUser")
+  deviceTokens       DeviceToken[]
+  enrollments        Enrollment[]
+  completedLessons   EnrollmentLesson[]
+  classSessions      ClassSession[]     @relation("SessionTrainer")
+  changedSessions    ClassSession[]     @relation("SessionChangedBy")
+  recordedPayments   Payment[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, role, isActive])
+  @@map("users")
+}
+
+model AuthSession {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  schoolId    String?   @map("school_id") @db.Uuid
+  platform    Platform
+  refreshHash String    @unique @map("refresh_hash")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt  DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  school     School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user       User    @relation("AuthSessionUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scopedUser User?   @relation("ScopedAuthSessionUser", fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, userId])
+  @@index([userId, revokedAt])
+  @@map("auth_sessions")
+}
+
+model DeviceToken {
+  id            String   @id @default(uuid()) @db.Uuid
+  schoolId      String   @map("school_id") @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  platform      Platform
+  expoPushToken String   @unique @map("expo_push_token")
+  appVersion    String   @map("app_version")
+  lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user   User   @relation(fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, userId])
+  @@map("device_tokens")
+}
+
+model WhatsappAccount {
+  id               String                @id @default(uuid()) @db.Uuid
+  schoolId         String                @unique @map("school_id") @db.Uuid
+  wabaId           String?               @map("waba_id")
+  phoneNumberId    String?               @unique @map("phone_number_id")
+  displayPhone     String?               @map("display_phone")
+  displayName      String?               @map("display_name")
+  businessTokenEnc String?               @map("business_token_enc")
+  isCoexistence    Boolean               @default(false) @map("is_coexistence")
+  status           WhatsappAccountStatus @default(disconnected)
+  statusReason     String?               @map("status_reason")
+  qualityRating    String?               @map("quality_rating")
+  connectedAt      DateTime?             @map("connected_at") @db.Timestamptz(6)
+  lastCheckedAt    DateTime?             @map("last_checked_at") @db.Timestamptz(6)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@map("whatsapp_accounts")
+}
+
+model WhatsappTemplate {
+  id             String                 @id @default(uuid()) @db.Uuid
+  schoolId       String                 @map("school_id") @db.Uuid
+  name           String
+  language       String
+  version        Int                    @default(1)
+  metaTemplateId String?                @map("meta_template_id")
+  status         WhatsappTemplateStatus @default(pending)
+  rejectReason   String?                @map("reject_reason")
+  updatedAt      DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, name, language])
+  @@map("whatsapp_templates")
+}
+
+model Course {
+  id           String   @id @default(uuid()) @db.Uuid
+  schoolId     String   @map("school_id") @db.Uuid
+  name         String
+  feePaise     Int      @map("fee_paise")
+  classMinutes Int      @default(30) @map("class_minutes")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school      School         @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  lessons     CourseLesson[]
+  enrollments Enrollment[]
+
+  @@unique([schoolId, id])
+  @@index([schoolId, isActive])
+  @@map("courses")
+}
+
+model CourseLesson {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  seq       Int
+  title     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  course Course @relation(fields: [schoolId, courseId], references: [schoolId, id], onDelete: Cascade)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, courseId, seq])
+  @@map("course_lessons")
+}
+
+model Student {
+  id                String    @id @default(uuid()) @db.Uuid
+  schoolId          String    @map("school_id") @db.Uuid
+  name              String
+  phoneE164         String    @map("phone_e164")
+  waUserId          String?   @map("wa_user_id")
+  dob               DateTime  @db.Date
+  whatsappOptIn     Boolean   @default(false) @map("whatsapp_opt_in")
+  optInAt           DateTime? @map("opt_in_at") @db.Timestamptz(6)
+  optedOutAt        DateTime? @map("opted_out_at") @db.Timestamptz(6)
+  guardianName      String?   @map("guardian_name")
+  guardianPhoneE164 String?   @map("guardian_phone_e164")
+  guardianConsentAt DateTime? @map("guardian_consent_at") @db.Timestamptz(6)
+  address           String?
+  extra             Json      @default("{}")
+  archivedAt        DateTime? @map("archived_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school      School       @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollments Enrollment[]
+  messages    Message[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, phoneE164])
+  @@index([schoolId, waUserId])
+  @@index([schoolId, archivedAt, name])
+  @@map("students")
+}
+
+model Enrollment {
+  id              String           @id @default(uuid()) @db.Uuid
+  schoolId        String           @map("school_id") @db.Uuid
+  studentId       String           @map("student_id") @db.Uuid
+  courseId        String           @map("course_id") @db.Uuid
+  trainerId       String           @map("trainer_id") @db.Uuid
+  feePaise        Int              @map("fee_paise")
+  discountPaise   Int              @default(0) @map("discount_paise")
+  lessonsTotal    Int              @map("lessons_total")
+  slotStart       DateTime         @map("slot_start") @db.Time(0)
+  slotMinutes     Int              @map("slot_minutes")
+  startDate       DateTime         @map("start_date") @db.Date
+  status          EnrollmentStatus @default(active)
+  clientRequestId String           @map("client_request_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school   School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student  Student            @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Cascade)
+  course   Course             @relation(fields: [schoolId, courseId], references: [schoolId, id], onDelete: Restrict)
+  trainer  User               @relation(fields: [schoolId, trainerId], references: [schoolId, id], onDelete: Restrict)
+  lessons  EnrollmentLesson[]
+  sessions ClassSession[]
+  payments Payment[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, clientRequestId])
+  @@index([schoolId, studentId])
+  @@index([schoolId, courseId])
+  @@index([schoolId, trainerId, status])
+  @@index([schoolId, status])
+  @@map("enrollments")
+}
+
+model EnrollmentLesson {
+  id           String    @id @default(uuid()) @db.Uuid
+  schoolId     String    @map("school_id") @db.Uuid
+  enrollmentId String    @map("enrollment_id") @db.Uuid
+  seq          Int
+  title        String
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(6)
+  completedBy  String?   @map("completed_by") @db.Uuid
+  sessionId    String?   @map("session_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school        School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollment    Enrollment    @relation(fields: [schoolId, enrollmentId], references: [schoolId, id], onDelete: Cascade)
+  completedUser User?         @relation(fields: [schoolId, completedBy], references: [schoolId, id], onDelete: Restrict)
+  session       ClassSession? @relation(fields: [schoolId, enrollmentId, sessionId], references: [schoolId, enrollmentId, id], onDelete: NoAction)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, enrollmentId, seq])
+  @@index([schoolId, completedBy])
+  @@index([schoolId, enrollmentId, sessionId])
+  @@map("enrollment_lessons")
+}
+
+model ClassSession {
+  id           String       @id @default(uuid()) @db.Uuid
+  schoolId     String       @map("school_id") @db.Uuid
+  enrollmentId String       @map("enrollment_id") @db.Uuid
+  trainerId    String       @map("trainer_id") @db.Uuid
+  generatedFor DateTime?    @map("generated_for") @db.Date
+  startsAt     DateTime     @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime     @map("ends_at") @db.Timestamptz(6)
+  status       ClassStatus  @default(scheduled)
+  movedFrom    DateTime?    @map("moved_from") @db.Timestamptz(6)
+  reason       String?
+  cancelCause  CancelCause? @map("cancel_cause")
+  changedBy    String?      @map("changed_by") @db.Uuid
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school      School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollment  Enrollment         @relation(fields: [schoolId, enrollmentId], references: [schoolId, id], onDelete: Cascade)
+  trainer     User               @relation("SessionTrainer", fields: [schoolId, trainerId], references: [schoolId, id], onDelete: Restrict)
+  changedUser User?              @relation("SessionChangedBy", fields: [schoolId, changedBy], references: [schoolId, id], onDelete: Restrict)
+  lessons     EnrollmentLesson[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, enrollmentId, id])
+  @@index([schoolId, startsAt])
+  @@index([schoolId, trainerId, startsAt])
+  @@index([schoolId, changedBy])
+  @@map("class_sessions")
+}
+
+model SchoolHoliday {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  date      DateTime @db.Date
+  reason    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, date])
+  @@map("school_holidays")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  schoolId        String        @map("school_id") @db.Uuid
+  enrollmentId    String        @map("enrollment_id") @db.Uuid
+  amountPaise     Int           @map("amount_paise")
+  mode            PaymentMode
+  upiRef          String?       @map("upi_ref")
+  paidOn          DateTime      @map("paid_on") @db.Date
+  note            String?
+  recordedBy      String        @map("recorded_by") @db.Uuid
+  receiptNo       String        @map("receipt_no")
+  status          PaymentStatus @default(valid)
+  voidReason      String?       @map("void_reason")
+  voidedAt        DateTime?     @map("voided_at") @db.Timestamptz(6)
+  clientRequestId String        @map("client_request_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  enrollment   Enrollment    @relation(fields: [schoolId, enrollmentId], references: [schoolId, id], onDelete: Restrict)
+  recordedUser User          @relation(fields: [schoolId, recordedBy], references: [schoolId, id], onDelete: Restrict)
+  receiptFiles ReceiptFile[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, receiptNo])
+  @@unique([schoolId, clientRequestId])
+  @@index([schoolId, enrollmentId])
+  @@index([schoolId, recordedBy])
+  @@index([schoolId, paidOn])
+  @@map("payments")
+}
+
+model ReceiptCounter {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  schoolId  String   @map("school_id") @db.Uuid
+  fy        String
+  lastNo    Int      @map("last_no")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, fy])
+  @@map("receipt_counters")
+}
+
+model ReceiptFile {
+  id           String       @id @default(uuid()) @db.Uuid
+  schoolId     String       @map("school_id") @db.Uuid
+  paymentId    String       @map("payment_id") @db.Uuid
+  kind         ReceiptKind
+  pdfKey       String?      @unique @map("pdf_key")
+  sha256       String?
+  renderStatus RenderStatus @default(pending) @map("render_status")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school  School  @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  payment Payment @relation(fields: [schoolId, paymentId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, paymentId, kind])
+  @@index([schoolId, renderStatus, createdAt])
+  @@map("receipt_files")
+}
+
+model Message {
+  id             String           @id @default(uuid()) @db.Uuid
+  schoolId       String           @map("school_id") @db.Uuid
+  studentId      String?          @map("student_id") @db.Uuid
+  direction      MessageDirection
+  kind           MessageKind
+  templateName   String?          @map("template_name")
+  params         Json?
+  body           String?
+  relatedType    String?          @map("related_type")
+  relatedId      String?          @map("related_id") @db.Uuid
+  idempotencyKey String?          @unique @map("idempotency_key")
+  waMessageId    String?          @unique @map("wa_message_id")
+  waUserId       String?          @map("wa_user_id")
+  status         MessageStatus
+  skipReason     String?          @map("skip_reason")
+  errorCode      String?          @map("error_code")
+  sendAfter      DateTime?        @map("send_after") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  school  School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student Student? @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Cascade)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, studentId, createdAt])
+  @@index([schoolId, status, sendAfter])
+  @@index([schoolId, relatedType, relatedId])
+  @@map("messages")
+}
+
+model AuditLog {
+  id       String   @id @default(uuid()) @db.Uuid
+  schoolId String   @map("school_id") @db.Uuid
+  actorId  String?  @map("actor_id") @db.Uuid
+  action   String
+  entity   String
+  entityId String   @map("entity_id") @db.Uuid
+  before   Json?
+  after    Json?
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@index([schoolId, at])
+  @@index([schoolId, entity, entityId])
+  @@map("audit_log")
+}

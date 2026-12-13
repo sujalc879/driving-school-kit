@@ -150,6 +150,12 @@ How it fits:
 
 ---
 
+## ADR-020 · Exact login lookup under forced row-level security
+
+**Status** Accepted · 2026-12-13
+
+PostgreSQL applies forced RLS to the table owner, including inside an owner-defined login function. Give `app_owner` a select policy on `users` that matches only the supplied email or phone. The `app_user` runtime can execute `auth_find_user(text)` before choosing a school. The function fixes its search path, uses schema-qualified references, and restores its transaction-local lookup value. The application role’s ordinary queries continue to require a school context. A database integration test covers both admin and school logins and a pre-existing lookup setting.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

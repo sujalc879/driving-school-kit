@@ -13,11 +13,11 @@
     "typecheck": "turbo run typecheck",
     "test": "dotenv -e .env -- turbo run test",
     "verify": "pnpm lint && pnpm typecheck && pnpm test",
-    "db:generate": "echo 'Database operations arrive in M1 (stub).'",
-    "db:migration:new": "echo 'Database operations arrive in M1 (stub).'",
-    "db:migrate": "echo 'Database operations arrive in M1 (stub).'",
-    "db:seed": "echo 'Database operations arrive in M1 (stub).'",
-    "db:reset": "echo 'Database operations arrive in M1 (stub).'"
+    "db:generate": "pnpm --filter @ds/db exec prisma generate",
+    "db:migration:new": "pnpm --filter @ds/db exec tsx scripts/database.ts new",
+    "db:migrate": "pnpm --filter @ds/db exec tsx scripts/database.ts deploy",
+    "db:seed": "pnpm --filter @ds/db exec tsx scripts/database.ts seed",
+    "db:reset": "pnpm --filter @ds/db exec tsx scripts/database.ts reset"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.0",
