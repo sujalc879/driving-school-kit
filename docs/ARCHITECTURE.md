@@ -124,6 +124,9 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
   - If the setting is missing, the comparison is null, so **no rows are visible**: the check fails closed.
   - `app_admin` is a separate login role, used only by admin routes and by job schedulers that list schools.
   - Neither role has `BYPASSRLS`, which also keeps this working on AWS RDS.
+  - The tenant key on the root `schools` table is its primary key `id`. The other 17 tables use `school_id`.
+  - Before a school is known, `auth_find_user(text)` returns the authentication fields for an exact email or phone. Its owner has a select policy on `users` limited to that transaction-local lookup value. The function restores the previous value before returning. See ADR-020.
+  - A platform auth session can reference only an admin user. School sessions also require a matching school/user pair. An audit event preserves its actor ID after deletion and verifies at write time that the actor belongs to the school or is a platform admin. Automated events may have a null actor.
 - **Cross-tenant references are impossible.** Child tables use composite foreign keys, e.g. `FOREIGN KEY (school_id, enrollment_id) REFERENCES enrollments (school_id, id)`. Every parent therefore has `UNIQUE (school_id, id)`.
 - **Balance is always calculated, never stored:** `fee_paise − discount_paise − sum(valid payments)`. The API refuses a payment larger than the balance and any amount ≤ 0.
 - **Receipt numbers** are taken in the same transaction as the payment:

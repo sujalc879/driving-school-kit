@@ -10,23 +10,37 @@ A multi-tenant app for Indian driving schools. Owners and trainers use one app o
 | Codex (or any coding agent) | `AGENTS.md`, then `docs/ARCHITECTURE.md` |
 | Anyone asking "why is it like this?" | `docs/DECISIONS.md` and `docs/RESEARCH_NOTES.md` |
 
-## Run the M0 scaffold
+## Run the development stack
 
 ```bash
 nvm install
 nvm use
 command -v corepack >/dev/null || npm install --global corepack
 corepack enable
+test -s .env || cp .env.example .env
 pnpm install --frozen-lockfile
-test -f .env || cp .env.example .env
 docker compose up -d --wait
+pnpm db:migrate
+pnpm db:migrate -- --test
+pnpm db:seed
 pnpm verify
 pnpm dev
 ```
 
 Open the web URL printed by Expo. The screen shows `API: ok` when both local services respond. To run the same screen on a phone, set `EXPO_PUBLIC_API_URL=http://<laptop-LAN-IP>:4000` in `.env`, restart `pnpm dev`, and open the Expo QR code on the same Wi-Fi with an SDK 58-compatible Expo Go client. The worker logs `heartbeat processed` every 30 seconds. The M0 screen opens without a login.
 
-`pnpm build` compiles the workspace and exports the web app. The `db:*` commands are stubs until M1.
+`pnpm build` compiles the workspace and exports the web app. The seed creates two schools with six students each. It prints the initial password for `admin@example.test`, `owner1@example.test`, and `owner2@example.test`. The login UI is scheduled for M2.
+
+To inspect M1 tenant isolation, run `docker compose exec postgres psql -U app_user -d driving_school` and enter the following statements. The three counts should be 0, 6, and 0.
+
+```sql
+SELECT count(*) FROM students;
+BEGIN;
+SELECT set_config('app.school_id', 'dc500000-0000-4000-8001-000000000001', true);
+SELECT count(*) FROM students;
+COMMIT;
+SELECT count(*) FROM students;
+```
 
 ## What's in this kit
 
