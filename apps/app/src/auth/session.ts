@@ -1,0 +1,263 @@
+import {
+  type AuthResult,
+  authResponseSchema,
+  type Platform,
+  signedInSchema,
+} from "@ds/shared/contract";
+import { ApiError, type RequestApi } from "../api/client";
+
+export type Realm = "school" | "admin";
+export type SessionState =
+  | { next: "restoring" | "signed_out" | "update_required" }
+  | { next: "restore_failed"; message: string }
+  | AuthResult;
+
+export interface CredentialStore {
+  read(): Promise<string | null>;
+  write(value: string | null): Promise<void>;
+  // All browser tabs acquire the same origin-wide lock for cookie mutations.
+  lock<T>(operation: () => Promise<T>): Promise<T>;
+}
+
+function authPath(realm: Realm, action: string) {
+  return `/v1/${realm === "admin" ? "admin/" : ""}auth/${action}`;
+}
+
+export class Sessions {
+  state: SessionState = { next: "restoring" };
+  private listeners = new Set<() => void>();
+  private realm: Realm = "school";
+  private generation = 0;
+  private credential: string | null = null;
+  private refreshInFlight?: Promise<void>;
+
+  constructor(
+    readonly platform: Platform,
+    private api: RequestApi,
+    private store: CredentialStore,
+    private clearPrivateData: () => void,
+  ) {}
+
+  subscribe = (callback: () => void) => {
+    this.listeners.add(callback);
+    return () => {
+      this.listeners.delete(callback);
+    };
+  };
+  snapshot = () => this.state;
+
+  private set(state: SessionState) {
+    this.state = state;
+    for (const listener of this.listeners) listener();
+  }
+
+  private reset() {
+    this.generation++;
+    this.clearPrivateData();
+    this.set({ next: "signed_out" });
+  }
+
+  private async call(path: string, request: Parameters<RequestApi>[1]) {
+    try {
+      return await this.api(path, request);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 426) {
+        this.clearPrivateData();
+        this.set({ next: "update_required" });
+      }
+      throw error;
+    }
+  }
+
+  private async accept(result: AuthResult, newIdentity: boolean) {
+    if (result.next === "signed_in") {
+      if (
+        result.platform !== this.platform ||
+        (result.role === "admin" && this.platform !== "web")
+      ) {
+        throw new Error("Use the web");
+      }
+      this.realm = result.role === "admin" ? "admin" : "school";
+      if (this.platform === "web") {
+        // The random suffix distinguishes accounts in tabs even when both use the same role.
+        if (newIdentity) this.credential = `${this.realm}:${crypto.randomUUID()}`;
+      } else {
+        if (result.platform === "web") throw new Error("Please sign in again");
+        this.credential = result.refreshToken;
+      }
+      if (newIdentity || this.platform !== "web") await this.store.write(this.credential);
+    }
+    if (newIdentity) {
+      this.generation++;
+      this.clearPrivateData();
+    }
+    this.set(result);
+  }
+
+  async restore() {
+    try {
+      await this.store.lock(async () => {
+        const saved = await this.store.read();
+        if (this.credential === saved && this.state.next === "signed_in") return;
+        this.reset();
+        this.credential = saved;
+        if (!saved) return;
+        this.realm = this.platform === "web" && saved.startsWith("admin:") ? "admin" : "school";
+        this.set({ next: "restoring" });
+        try {
+          await this.rotate();
+        } catch {
+          if (this.state.next === "update_required" || this.state.next === "signed_out") return;
+          this.set({
+            next: "restore_failed",
+            message: "Could not restore your session. Check your connection and try again.",
+          });
+        }
+      });
+    } catch (error) {
+      this.clearPrivateData();
+      this.set({
+        next: "restore_failed",
+        message: error instanceof Error ? error.message : "Could not open secure storage.",
+      });
+    }
+  }
+
+  private refreshBody() {
+    return this.platform === "web" ? {} : { refreshToken: this.credential };
+  }
+
+  private async checkIdentity() {
+    if ((await this.store.read()) !== this.credential) {
+      this.reset();
+      throw new Error("Your session changed. Sign in again.");
+    }
+  }
+
+  private async rotate() {
+    await this.checkIdentity();
+    try {
+      const raw = await this.call(authPath(this.realm, "refresh"), {
+        method: "POST",
+        body: this.refreshBody(),
+      });
+      await this.accept(signedInSchema.parse(raw), false);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        this.credential = null;
+        await this.store.write(null);
+        this.reset();
+      }
+      throw error;
+    }
+  }
+
+  private refresh(accessToken: string) {
+    if (!this.refreshInFlight) {
+      this.refreshInFlight = this.store
+        .lock(async () => {
+          if (this.state.next === "signed_in" && this.state.accessToken === accessToken)
+            await this.rotate();
+        })
+        .finally(() => {
+          this.refreshInFlight = undefined;
+        });
+    }
+    return this.refreshInFlight;
+  }
+
+  async request(path: string, request: Parameters<RequestApi>[1] = {}) {
+    const session = this.state;
+    if (session.next !== "signed_in") throw new Error("Please sign in");
+    const generation = this.generation;
+    if (this.platform === "web") await this.checkIdentity();
+    const send = async (accessToken: string) => {
+      const result = await this.call(path, { ...request, accessToken });
+      if (generation !== this.generation) throw new Error("Your session changed. Please reload.");
+      return result;
+    };
+    try {
+      return await send(session.accessToken);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401 && error.code === "UNAUTHENTICATED"))
+        throw error;
+      await this.refresh(session.accessToken);
+      if (generation !== this.generation || this.state.next !== "signed_in") throw error;
+      return send(this.state.accessToken);
+    }
+  }
+
+  async login(body: unknown) {
+    await this.store.lock(async () => {
+      const result = authResponseSchema.parse(
+        await this.call("/v1/auth/login", { method: "POST", body }),
+      );
+      this.realm =
+        result.next === "enrol_totp" || result.next === "verify_totp" ? "admin" : "school";
+      await this.accept(result, true);
+    });
+  }
+
+  async totp(body: unknown) {
+    await this.store.lock(async () => {
+      const result = authResponseSchema.parse(
+        await this.call("/v1/admin/auth/totp", { method: "POST", body }),
+      );
+      this.realm = "admin";
+      await this.accept(result, true);
+    });
+  }
+
+  async changePassword(body: unknown) {
+    await this.store.lock(async () => {
+      const send = () =>
+        this.call(authPath(this.realm, "change-password"), {
+          method: "POST",
+          body,
+          accessToken: this.state.next === "signed_in" ? this.state.accessToken : undefined,
+        });
+      let response: unknown;
+      if (this.state.next === "signed_in") await this.checkIdentity();
+      try {
+        response = await send();
+      } catch (error) {
+        if (
+          !(
+            this.state.next === "signed_in" &&
+            error instanceof ApiError &&
+            error.status === 401 &&
+            error.code === "UNAUTHENTICATED"
+          )
+        )
+          throw error;
+        await this.rotate();
+        response = await send();
+      }
+      const result = signedInSchema.parse(response);
+      await this.accept(result, true);
+    });
+  }
+
+  async logout() {
+    await this.store.lock(async () => {
+      if (this.state.next === "signed_in") {
+        await this.checkIdentity();
+        try {
+          await this.call(authPath(this.realm, "logout"), {
+            method: "POST",
+            body: this.refreshBody(),
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 401)) throw error;
+        }
+      }
+      this.credential = null;
+      await this.store.write(null);
+      this.reset();
+    });
+  }
+
+  cancelChallenge() {
+    this.reset();
+  }
+}

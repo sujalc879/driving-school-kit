@@ -12,10 +12,14 @@
   "dependencies": {
     "@ds/db": "workspace:*",
     "@ds/shared": "workspace:*",
+    "@fastify/cookie": "^11",
     "@fastify/cors": "^11.0.0",
+    "@node-rs/argon2": "^2",
     "fastify": "^5.6.0",
     "fastify-type-provider-zod": "^6.0.0",
     "ioredis": "^5.8.0",
+    "jose": "^6",
+    "otpauth": "^9",
     "zod": "^4.1.0"
   }
 }

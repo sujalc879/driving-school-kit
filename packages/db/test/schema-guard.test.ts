@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { tenantTables } from "./tables.js";
@@ -16,6 +17,32 @@ beforeAll(async () => {
   });
 });
 afterAll(async () => db.end());
+
+it("finds a leading-plus email through the exact pre-login lookup", async () => {
+  const schoolId = randomUUID();
+  const userId = randomUUID();
+  const email = `+owner-${userId}@example.test`;
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT set_config('app.school_id', $1, true)", [schoolId]);
+    await db.query(
+      "INSERT INTO schools (id, name, receipt_prefix) VALUES ($1, 'Email test', 'TEST')",
+      [schoolId],
+    );
+    await db.query(
+      "INSERT INTO users (id, school_id, role, name, email, password_hash) VALUES ($1, $2, 'owner', 'Owner', $3, 'test-fixture')",
+      [userId, schoolId, email],
+    );
+    await db.query("SELECT set_config('app.school_id', '', true)");
+    expect((await db.query("SELECT id FROM users WHERE id = $1", [userId])).rowCount).toBe(0);
+    const found = await db.query("SELECT id FROM public.auth_find_user($1)", [
+      ` ${email.toUpperCase()} `,
+    ]);
+    expect(found.rows).toEqual([{ id: userId }]);
+  } finally {
+    await db.query("ROLLBACK");
+  }
+});
 
 it("covers every application table and forces RLS under its migration owner", async () => {
   const { rows } = await db.query<{
@@ -150,6 +177,7 @@ it("keeps linked tenant records in the same school", async () => {
     "auth_sessions:user_id:users",
     "auth_sessions:school_id, user_id:users",
     "device_tokens:school_id, user_id:users",
+    "device_tokens:school_id, user_id, session_id:auth_sessions",
     "course_lessons:school_id, course_id:courses",
     "enrollments:school_id, student_id:students",
     "enrollments:school_id, course_id:courses",
@@ -222,6 +250,7 @@ it("retains the validated business checks and active history and scope triggers"
       "schools_working_days_check",
       "users_role_school_check",
       "users_login_identity_check",
+      "users_totp_last_step_check",
       "courses_fee_check",
       "courses_class_minutes_check",
       "course_lessons_seq_check",

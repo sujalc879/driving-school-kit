@@ -30,7 +30,6 @@
       "persistent": true,
       "passThroughEnv": [
         "NODE_ENV",
-        "DATABASE_URL",
         "REDIS_URL",
         "API_PORT",
         "APP_URL",
@@ -40,6 +39,47 @@
         "CI",
         "EXPO_OFFLINE"
       ]
+    },
+    "@ds/api#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "NODE_ENV",
+        "API_PORT",
+        "APP_URL",
+        "DATABASE_URL",
+        "DATABASE_ADMIN_URL",
+        "REDIS_URL",
+        "CLOCK_OVERRIDE",
+        "JWT_ACCESS_SECRET",
+        "REFRESH_TOKEN_PEPPER",
+        "DATA_ENCRYPTION_KEY",
+        "MIN_APP_VERSION"
+      ]
+    },
+    "@ds/api#test": {
+      "dependsOn": ["@ds/db#test"],
+      "cache": false,
+      "passThroughEnv": [
+        "TEST_DATABASE_URL",
+        "TEST_DATABASE_ADMIN_URL",
+        "TEST_DATABASE_MIGRATE_URL",
+        "REDIS_URL",
+        "APP_URL",
+        "NODE_ENV",
+        "WHATSAPP_DRIVER",
+        "PUSH_DRIVER",
+        "STORAGE_DRIVER",
+        "JWT_ACCESS_SECRET",
+        "REFRESH_TOKEN_PEPPER",
+        "DATA_ENCRYPTION_KEY",
+        "MIN_APP_VERSION"
+      ]
+    },
+    "@ds/worker#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["NODE_ENV", "REDIS_URL", "DATABASE_URL", "CLOCK_OVERRIDE", "TERM", "CI"]
     }
   }
 }

@@ -1,10 +1,19 @@
 import { notFoundResponseSchema } from "@ds/shared/contract";
 import { NOT_FOUND } from "@ds/shared/errors";
+import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { z } from "zod";
+import { registerAdminAuthRoutes } from "./modules/admin/auth/routes.js";
+import { adminSchoolsRoutes } from "./modules/admin/schools/routes.js";
+import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { ownerSchoolProfileRoutes } from "./modules/owner/school-profile/routes.js";
+import { installAppVersion } from "./plugins/app-version.js";
+import { installAuth } from "./plugins/auth.js";
+import { installErrors } from "./plugins/errors.js";
+import { installSchoolContext } from "./plugins/school-context.js";
 
 const settingsSchema = z.object({
   databaseUrl: z.url({ protocol: /^postgres(?:ql)?$/ }),
@@ -28,7 +37,21 @@ export function buildApp() {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.setNotFoundHandler((_request, reply) => reply.code(404).send(routeNotFound));
-  app.register(cors, { origin: new URL(settings.appUrl).origin });
+  app.register(cors, {
+    origin: new URL(settings.appUrl).origin,
+    credentials: true,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-App-Version"],
+  });
+  app.register(cookie);
+  installErrors(app);
+  installAppVersion(app, process.env.MIN_APP_VERSION ?? "0.0.0");
+  installAuth(app);
+  installSchoolContext(app);
+  app.register(registerAuthRoutes);
+  app.register(registerAdminAuthRoutes);
+  app.register(adminSchoolsRoutes);
+  app.register(ownerSchoolProfileRoutes);
   app.register(healthRoutes, settings);
   return app;
 }

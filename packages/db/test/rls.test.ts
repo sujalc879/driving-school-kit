@@ -228,6 +228,48 @@ it("rejects a platform-scoped session for a school user", async () => {
   ).rejects.toThrow(/platform session requires an admin/i);
 });
 
+it("binds a device only to a session for the same school and user", async () => {
+  const foreign = await withSchool(schoolB, (tx) => tx.authSession.findFirstOrThrow());
+  const local = await withSchool(schoolA, (tx) => tx.authSession.findFirstOrThrow());
+  const owner = await withSchool(schoolA, (tx) =>
+    tx.user.findFirstOrThrow({ where: { role: "owner" } }),
+  );
+  const bind = (sessionId: string, userId: string) =>
+    withSchool(schoolA, (tx) =>
+      tx.deviceToken.create({
+        data: {
+          schoolId: schoolA,
+          userId,
+          sessionId,
+          platform: "android",
+          expoPushToken: randomUUID(),
+          appVersion: "0.2.0",
+        },
+      }),
+    );
+  await expect(bind(foreign.id, local.userId)).rejects.toMatchObject({ code: "P2003" });
+  await expect(bind(local.id, owner.id)).rejects.toMatchObject({ code: "P2003" });
+  const device = await bind(local.id, local.userId);
+  await withSchool(schoolA, async (tx) => {
+    await tx.authSession.delete({ where: { id: local.id } });
+    expect(await tx.deviceToken.findUnique({ where: { id: device.id } })).toBeNull();
+    expect(await tx.deviceToken.count({ where: { userId: local.userId, sessionId: null } })).toBe(
+      1,
+    );
+  });
+});
+
+it("restricts recorded TOTP time steps to admins", async () => {
+  await expect(
+    withSchool(schoolA, (tx) =>
+      tx.user.updateMany({ where: { role: "owner" }, data: { totpLastStep: 1n } }),
+    ),
+  ).rejects.toThrow(/users_totp_last_step_check/);
+  await expect(
+    withPlatform((tx) => tx.user.update({ where: { id: adminId }, data: { totpLastStep: 1n } })),
+  ).resolves.toMatchObject({ totpLastStep: 1n });
+});
+
 it("does not let two scheduled classes overlap or duplicate a generated date", async () => {
   const existing = await withSchool(schoolA, (tx) => tx.classSession.findFirstOrThrow());
   const { id: _id, createdAt: _createdAt, ...data } = existing;

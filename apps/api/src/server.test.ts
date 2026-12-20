@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { buildApp } from "./server.js";
 
 it("returns the standard 404 error for an unknown route", async () => {
@@ -10,6 +10,28 @@ it("returns the standard 404 error for an unknown route", async () => {
       error: { code: "NOT_FOUND", message: "Route not found", details: {} },
     });
   } finally {
+    await app.close();
+  }
+});
+
+it("enforces the configured minimum before login and keeps health public", async () => {
+  vi.stubEnv("MIN_APP_VERSION", "0.10.0");
+  const app = buildApp();
+  try {
+    const request = (version: string) =>
+      app.inject({
+        method: "GET",
+        url: "/v1/owner/school-profile",
+        headers: { "x-app-version": version },
+      });
+    const outdated = await request("0.9.99");
+    expect(outdated.statusCode).toBe(426);
+    expect(outdated.json().error.message).toBe("Please update");
+    expect((await request("0.10.0")).statusCode).toBe(401);
+    expect((await request("1.0.0")).statusCode).toBe(401);
+    expect((await app.inject({ url: "/health" })).statusCode).toBe(200);
+  } finally {
+    vi.unstubAllEnvs();
     await app.close();
   }
 });

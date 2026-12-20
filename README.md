@@ -17,7 +17,7 @@ nvm install
 nvm use
 command -v corepack >/dev/null || npm install --global corepack
 corepack enable
-test -s .env || cp .env.example .env
+test -e .env || sed "s|^DATA_ENCRYPTION_KEY=$|DATA_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env.example > .env
 pnpm install --frozen-lockfile
 docker compose up -d --wait
 pnpm db:migrate
@@ -27,9 +27,11 @@ pnpm verify
 pnpm dev
 ```
 
-Open the web URL printed by Expo. The screen shows `API: ok` when both local services respond. To run the same screen on a phone, set `EXPO_PUBLIC_API_URL=http://<laptop-LAN-IP>:4000` in `.env`, restart `pnpm dev`, and open the Expo QR code on the same Wi-Fi with an SDK 58-compatible Expo Go client. The worker logs `heartbeat processed` every 30 seconds. The M0 screen opens without a login.
+Open the web URL printed by Expo. Sign in as `admin@example.test` with the initial password printed by `pnpm db:seed`. On first sign-in, enter the setup key in a time-based authenticator and confirm its six-digit code. In **Schools**, create a school and owner with a temporary password. The owner signs in on web or native, changes the password and reaches Home. The seed also provides `owner1@example.test` and `owner2@example.test` with the initial demo password. The public health screen is at `/health`.
 
-`pnpm build` compiles the workspace and exports the web app. The seed creates two schools with six students each. It prints the initial password for `admin@example.test`, `owner1@example.test`, and `owner2@example.test`. The login UI is scheduled for M2.
+For desktop web use `APP_URL=http://localhost:8081` and `EXPO_PUBLIC_API_URL=http://localhost:4000`. This keeps the browser and its secure refresh cookie on loopback. For a USB-connected Android running SDK 58-compatible Expo Go, run `adb reverse tcp:4000 tcp:4000`, then open the Expo project on the phone. For a Wi-Fi-only phone, use a separate Metro instance with the laptop LAN IP as the native API URL. Keep the desktop web API on localhost. The [M2 ExecPlan](docs/plans/M2-auth-roles-admin-schools.md) includes the commands and manual checks.
+
+For a local checkout from M1, ensure the ignored `.env` has a 32-byte base64 `DATA_ENCRYPTION_KEY` and at least 32 bytes each for `JWT_ACCESS_SECRET` and `REFRESH_TOKEN_PEPPER`. Generate independent values before first use with `openssl rand -base64 32`. Preserve any keys already in use. `pnpm build` compiles the workspace and exports the web app.
 
 To inspect M1 tenant isolation, run `docker compose exec postgres psql -U app_user -d driving_school` and enter the following statements. The three counts should be 0, 6, and 0.
 

@@ -156,6 +156,18 @@ How it fits:
 
 PostgreSQL applies forced RLS to the table owner, including inside an owner-defined login function. Give `app_owner` a select policy on `users` that matches only the supplied email or phone. The `app_user` runtime can execute `auth_find_user(text)` before choosing a school. The function fixes its search path, uses schema-qualified references, and restores its transaction-local lookup value. The application role’s ordinary queries continue to require a school context. A database integration test covers both admin and school logins and a pre-existing lookup setting.
 
+## ADR-021 · Authenticate school and platform sessions in their own database scope
+
+**Status** Accepted · 2026-12-13
+
+The shared password entry point uses ADR-020's exact lookup. A web admin receives a five-minute challenge. Enrolment becomes permanent when a valid six-digit authenticator code confirms the setup. Keep the secret encrypted with AES-256-GCM, limit guesses, and record the accepted 30-second time step to prevent reuse. Admin TOTP completion, refresh, logout and password change run under `/v1/admin/auth/*`. This permits access to null-school sessions with the existing platform role. The admin refresh cookie is restricted to that prefix. School accounts use `/v1/auth` and the authenticated school scope.
+
+Issue a 15-minute access JWT and a rotating, authenticated refresh token with a 30-day absolute session lifetime. Store a keyed digest, verify live account/session state on protected requests, and revoke a single session on authentic refresh reuse. Bind device tokens to that session through a nullable composite foreign key. Logout on one phone preserves the other phone's session and token.
+
+New owners and trainers replace temporary passwords using a five-minute, single-use ticket. Require 12–128 characters for new passwords and revoke prior sessions after a change. Provision a school, its first owner and their audit entries atomically. A school name edit on owner Home gives M2 a real tenant mutation. The subscription date includes its entire Kolkata day. Expiry or suspension makes tenant operations read-only while preserving reads, auth and permitted exports. Extending a date reactivates expiry. Lifting suspension requires an explicit status change.
+
+Revisit if additional company clients need admin access, authentication moves to a provider, or a user-facing account recovery flow is introduced.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import type { Role, SchoolProfile } from "@ds/shared/contract";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import Home from "../../app/(owner)/home";
+import Today from "../../app/(trainer)/today";
+import { ApiError } from "../api/client";
+import { RoleGuard } from "./guards";
+
+const fixtures = vi.hoisted(() => ({
+  platform: "android",
+  role: "owner" as Role,
+  profile: { name: "Test Motor School", readOnly: true } as SchoolProfile,
+  requestSave: vi.fn(),
+  reload: vi.fn(),
+  router: { push: vi.fn(), replace: vi.fn() },
+}));
+
+vi.mock("react-native", () => vi.importActual("react-native-web"));
+vi.mock("react-native-safe-area-context", async () => ({
+  SafeAreaView: (await import("react-native")).View,
+}));
+vi.mock("expo-router", () => ({
+  useRouter: () => fixtures.router,
+  Slot: () => "Allowed",
+  Redirect: () => "Redirected",
+}));
+vi.mock("./context", () => ({
+  useAuth: () => ({
+    sessions: { platform: fixtures.platform },
+    state: { next: "signed_in", role: fixtures.role },
+  }),
+}));
+vi.mock("../api/hooks/schools", () => ({
+  useSchoolProfile: () => ({ data: fixtures.profile, refetch: fixtures.reload }),
+  useSaveProfile: () => ({ mutateAsync: fixtures.requestSave }),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+it("routes each role and preserves the read-only Save error", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const click = (label: string) =>
+    act(async () => {
+      const el = Array.from(container.querySelectorAll<HTMLElement>('[role="button"],button')).find(
+        (el) => el.textContent === label,
+      );
+      if (!el) throw new Error(`Missing button: ${label}`);
+      el.click();
+    });
+  try {
+    await act(async () => root.render(createElement(RoleGuard, { requiredRole: "admin" })));
+    expect(container.textContent).toContain("Use the web");
+    await act(async () => root.render(createElement(RoleGuard, { requiredRole: "trainer" })));
+    expect(container.textContent).toBe("Redirected");
+    await act(async () => root.render(createElement(Home)));
+    expect(container.textContent).toContain("Test Motor School");
+    expect(container.textContent).toContain("No classes to show.");
+    await click("Edit school name");
+    const field = container.querySelector<HTMLInputElement>('input[aria-label="School name"]');
+    if (!field) throw new Error("School name field is missing");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        field,
+        "Blocked change",
+      );
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    fixtures.requestSave.mockRejectedValue(
+      new ApiError(403, "SCHOOL_READ_ONLY", "This school is read-only"),
+    );
+    await click("Save");
+    expect(fixtures.requestSave).toHaveBeenCalledWith({ name: "Blocked change" });
+    expect(container.textContent).toContain("This school is read-only");
+    expect(field.value).toBe("Blocked change");
+    await click("Reload school");
+    expect(container.textContent).toContain("Test Motor School");
+    expect(container.querySelector("input")).toBeNull();
+    await act(async () => root.render(createElement(Today)));
+    expect(container.textContent).toContain("Today");
+    expect(container.textContent).not.toMatch(/fee|payment|balance/i);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

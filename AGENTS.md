@@ -33,7 +33,7 @@ Package names use the `@ds/` scope (e.g. `@ds/api`, `@ds/db`).
 ```
 corepack enable && pnpm install
 docker compose up -d            # Postgres on :54329, Redis on :63799
-cp .env.example .env            # first time only
+test -e .env || sed "s|^DATA_ENCRYPTION_KEY=$|DATA_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env.example > .env
 pnpm db:generate                # prisma generate (typed client) — run after any schema.prisma change
 pnpm db:migration:new -- --name add_holidays   # create a migration file WITHOUT applying it; review it first
 pnpm db:migrate                 # apply pending migrations (prisma migrate deploy)
