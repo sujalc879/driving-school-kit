@@ -11,9 +11,13 @@
   "exports": {
     "./time": "./src/time.ts",
     "./contract": "./src/contract/index.ts",
-    "./errors": "./src/errors.ts"
+    "./errors": "./src/errors.ts",
+    "./phone": "./src/phone.ts",
+    "./schools": "./src/schools.ts",
+    "./version": "./src/version.ts"
   },
   "dependencies": {
+    "libphonenumber-js": "^1",
     "zod": "^4.1.0"
   }
 }

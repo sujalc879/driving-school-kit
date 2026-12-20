@@ -180,6 +180,7 @@ model User {
   isActive           Boolean  @default(true) @map("is_active")
   mustChangePassword Boolean  @default(false) @map("must_change_password")
   totpSecretEnc      String?  @map("totp_secret_enc")
+  totpLastStep       BigInt?  @map("totp_last_step")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   school             School?            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
@@ -211,8 +212,10 @@ model AuthSession {
   school     School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   user       User    @relation("AuthSessionUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   scopedUser User?   @relation("ScopedAuthSessionUser", fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade, onUpdate: Restrict)
+  deviceTokens DeviceToken[]
 
   @@unique([schoolId, id])
+  @@unique([schoolId, userId, id])
   @@index([schoolId, userId])
   @@index([userId, revokedAt])
   @@map("auth_sessions")
@@ -224,15 +227,18 @@ model DeviceToken {
   userId        String   @map("user_id") @db.Uuid
   platform      Platform
   expoPushToken String   @unique @map("expo_push_token")
+  sessionId     String?  @map("session_id") @db.Uuid
   appVersion    String   @map("app_version")
   lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   user   User   @relation(fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade)
+  session AuthSession? @relation(fields: [schoolId, userId, sessionId], references: [schoolId, userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([schoolId, id])
   @@index([schoolId, userId])
+  @@index([schoolId, userId, sessionId])
   @@map("device_tokens")
 }
 

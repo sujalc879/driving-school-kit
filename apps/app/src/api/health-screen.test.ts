@@ -4,7 +4,7 @@ import { useNetworkState } from "expo-network";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import HomeScreen from "../../app/index";
+import HomeScreen from "../../app/health";
 
 vi.mock("expo-network", () => ({ useNetworkState: vi.fn() }));
 vi.mock("react-native", () => vi.importActual("react-native-web"));

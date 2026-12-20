@@ -14,24 +14,21 @@ src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
 
 ## Request rules
 
-- Routes declare `config: { roles: ['owner'] }` (or `trainer`, `admin`). The auth plugin rejects any other role with 403. Unauthenticated routes: `/v1/auth/*`, `/v1/webhooks/*`, `/health`.
+- Routes declare `config: { roles: ['owner'] }` (or `trainer`, `admin`). The auth plugin rejects any other role with 403. The public health probe, preflights, and credential-exchange handlers have their own entry requirements. Mark each auth exchange explicitly and validate the password, challenge, refresh credential or authenticated session it requires. Future public webhooks must verify their signatures.
 - Validate params, query and body with the Zod schema from `@ds/shared/contract`, and serialise responses with it too. That way trainer responses physically can't include fee fields.
 - Tenant data goes through `req.withSchool(tx => service.fn(tx, …))`. Admin routes live under `/v1/admin/*` and may use `withPlatform`.
 - Expired or suspended schools: a plugin blocks every non-GET request with `SCHOOL_READ_ONLY` (403), except auth and export requests.
 - Creates that the app may retry (admission, payment) require a `clientRequestId` in the body. If that ID already exists, return the stored result with 200 instead of 201.
 - Enqueue jobs after the transaction commits (use the `afterCommit` helper), never inside it.
 - Pagination: cursor-based (`?cursor=&limit=`, max 100).
-- Rate limits: login 5 / 15 min per phone+IP; everything else 300 / min per user.
+- Rate limits: login 5 / 15 min per normalized login identifier + IP; everything else 300 / min per user.
 
 ## Auth
 
-- `POST /v1/auth/login` → access token (15 min) + refresh token.
-  - Web: the refresh token goes in an httpOnly, Secure, SameSite=Lax cookie, path `/v1/auth`.
-  - Native: the refresh token is returned in the body, and the app keeps it in `expo-secure-store`.
-- `POST /v1/auth/refresh` rotates the refresh token. Reusing an old one revokes that session.
-- `POST /v1/auth/logout` revokes the session and deletes the device's push token.
-- Admins must pass TOTP after the password. Users with `must_change_password` can only call `POST /v1/auth/change-password` until they do.
-- Every authenticated request reloads `is_active` and the session's `revoked_at` (cached ≤ 30 s), so deactivation takes effect almost at once.
+- `POST /v1/auth/login` verifies an email or Indian phone and password. Web admin passwords produce only a short-lived enrolment or verification challenge. `POST /v1/admin/auth/totp` confirms the code. A user with `must_change_password` receives only a single-use password-change ticket.
+- The web client keeps access tokens in memory. Use a host-only httpOnly, Secure, SameSite=Lax refresh cookie scoped to the session realm. School cookie `ds_refresh` uses `/v1/auth`. Admin cookie `ds_admin_refresh` uses `/v1/admin/auth`. Validate the exact app origin for browser credential exchanges. Native school logins receive refresh in the response and store it in SecureStore.
+- Each auth realm implements `POST /refresh`, `POST /logout` and `POST /change-password` relative to its prefix. Refresh rotates the credential. Genuine reuse revokes that session. Logout also removes only the device tokens linked to it. A successful password change revokes prior sessions and issues a new one.
+- Reload live account and session state on protected calls. Check the signed role and the route's realm before selecting a database role. Use `withSchool` for school requests, and `withPlatform` only under the authorized admin namespace. The tenant write helper locks and checks the school row in the mutation transaction.
 
 ## WhatsApp webhook
 

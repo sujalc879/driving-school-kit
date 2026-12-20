@@ -56,7 +56,7 @@ These run outside your control and can block launch. Start them **before** writi
 mkdir driving-school && cd driving-school
 git init -b main
 # copy everything from this kit into the folder (AGENTS.md, docs/, apps/, packages/, .agents/, .codex/, docker/, …)
-cp .env.example .env
+test -e .env || sed "s|^DATA_ENCRYPTION_KEY=$|DATA_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env.example > .env
 docker compose up -d          # starts Postgres (:54329) and Redis (:63799)
 git add -A && git commit -m "Project kit: architecture, AGENTS.md, plans, skills"
 ```

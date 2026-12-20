@@ -80,6 +80,8 @@ flowchart LR
 | Trainer | App + web | Phone + password (the owner sets the first one; it must be changed at first login) | See own students and today's schedule; call a student; tick lessons (with undo); mark absences; reschedule own students' classes after calling them | See fees, payments or balances; see other trainers' students; see reports |
 | Student | WhatsApp only | No login | Receives messages; can reply to the school's number | Everything else |
 
+- The admin creates the school and owner together. New owners and trainers replace their temporary password on first sign-in. A five-minute, single-use ticket authorizes only that change. Existing accounts follow their stored password-change flag.
+- The admin pairs a time-based authenticator on the web and confirms a code before receiving a session. Each later sign-in requires a fresh code. The schools list, provisioning, plan updates and suspension require a verified admin session. Provisioning and plan updates write school-scoped audit entries in the same transaction.
 - Passwords instead of OTP in v1, to avoid paying for login messages.
 - Deactivating a trainer revokes all their sessions at once. The API checks `is_active` on every request. Their active enrollments must be reassigned first.
 
@@ -90,9 +92,9 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | schools | id, name, address, phone_e164, logo_key, receipt_prefix, working_days smallint[] (ISO weekdays, default {1,2,3,4,5,6}), plan_status (trial / active / expired / suspended), plan_expires_at | One row per customer. Expired = read-only. |
-| users | id, school_id (null for admins), role (admin / owner / trainer), name, phone_e164 (unique), email (unique), password_hash, is_active, must_change_password, totp_secret_enc (admins) | Login lookups go through a `SECURITY DEFINER` function, because login happens before any school context exists. |
+| users | id, school_id (null for admins), role (admin / owner / trainer), name, phone_e164 (unique), email (unique), password_hash, is_active, must_change_password, totp_secret_enc, totp_last_step (admins) | Login lookups go through a `SECURITY DEFINER` function, because login happens before any school context exists. |
 | auth_sessions | id, user_id, school_id, platform (web / android / ios), refresh_hash, created_at, last_used_at, expires_at, revoked_at | One row per logged-in device. Refresh tokens rotate; reuse of an old token revokes the session. |
-| device_tokens | school_id, user_id, platform, expo_push_token, app_version, last_seen_at | Deleted on logout, on deactivation, and when Expo reports the token invalid. |
+| device_tokens | school_id, user_id, session_id (nullable), platform, expo_push_token, app_version, last_seen_at | Logout deletes tokens linked to that device session. The link also verifies the same user and school. Deactivation and Expo invalid-token responses remove the affected tokens. |
 | whatsapp_accounts | school_id (unique), waba_id, phone_number_id (unique), display_phone, display_name, business_token_enc, is_coexistence, status (connecting / connected / action_needed / disconnected), status_reason, quality_rating, connected_at, last_checked_at | Filled by the Embedded Signup flow (flow H). The token is encrypted with AES-256-GCM using `DATA_ENCRYPTION_KEY`. |
 | whatsapp_templates | school_id, name, language, version, meta_template_id, status (pending / approved / rejected / paused / disabled), reject_reason, updated_at | Unique (school_id, name, language). The same 5 definitions are created in every school's account. |
 | courses | school_id, name, fee_paise, class_minutes (default 30), is_active | |
@@ -262,7 +264,7 @@ The trainer taps **Absent**. The session becomes `absent`, and the lesson count 
 
 ### J. Subscription expiry
 
-A daily job marks a school `expired` once `plan_expires_at` has passed. An expired school can log in and view and export everything, but can't write, and no messages are sent. The Admin reactivates it by extending the expiry date.
+The last usable day ends at the following midnight in Asia/Kolkata. The API checks the cutoff on each school write, including for an already signed-in user. Explicit expiry and suspension also block writes. The daily expiry job scheduled for M8 records expired status once the cutoff passes. An expired school can log in and view and export everything, but can't write, and no messages are sent. The Admin reactivates it by extending the expiry date. A suspended school requires an explicit change of status. Auth operations and authorized exports remain available.
 
 ### K. Fee collection report
 
@@ -336,7 +338,7 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 
 ### Admin (web only)
 
-1. **Schools**: create a school and owner login, set plan and expiry, suspend.
+1. **Schools**: create a school and owner login together, set plan and the last usable date, suspend or reactivate. M2 owners can edit the school name from Home.
 2. **School detail**: usage, WhatsApp connection, quality rating, template status, read-only impersonation.
 3. **Templates**: the template definitions and their status in every school.
 4. **Messages**: delivery log and failures across schools, plus dead-letter jobs.
@@ -347,14 +349,14 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 | Area | Decision |
 | --- | --- |
 | Tenant isolation | RLS forced on every tenant table; `withSchool()` everywhere; `school_id` only from the auth token; composite foreign keys; an automated cross-tenant test for every table and every endpoint. |
-| Auth | Argon2id password hashes. 15-minute JWT access token. Rotating refresh token stored hashed in `auth_sessions`: httpOnly, Secure, SameSite=Lax cookie on the web; Keychain/Keystore via `expo-secure-store` in the app. Login rate limit of 5 tries per 15 min per phone/IP. TOTP for admins. |
+| Auth | Argon2id password hashes. 15-minute JWT access token. Rotating refresh token stored hashed in `auth_sessions`: httpOnly, Secure, SameSite=Lax cookie on the web; Keychain/Keystore via `expo-secure-store` in the app. Five login tries per normalized identifier and IP per 15 minutes. Other authenticated operations have a 300/min per-user limit. Web admin cookies are scoped to `/v1/admin/auth` and school cookies to `/v1/auth`. Each session expires after 30 days. A password change revokes prior sessions. Admin TOTP secrets use AES-256-GCM. See ADR-021. |
 | Secrets | AWS Secrets Manager in production; `.env` locally (never committed). Per-school Meta tokens encrypted at rest. |
 | Personal data (DPDP) | The school is the *data fiduciary* and we are its *data processor*: say so in the Terms and the data-processing agreement. Collect only what the forms need. Record consent and guardian consent. Let the owner delete a student with no payments. Have a breach-response runbook. Core DPDP obligations apply from 13 May 2027. |
 | Files | Private S3 bucket, encryption on, signed URLs (1 h). Exports deleted after 24 h. S3 versioning on the receipts prefix. |
 | Webhooks | Verify `X-Hub-Signature-256`; respond 200 quickly; process in a job; dedupe by `wa_message_id`. |
 | Jobs | Idempotent; 3 retries with exponential back-off; dead-letter list on Admin; outbox sweeper. |
 | Push | Expo push service; remove invalid tokens; never put fee amounts in a trainer's notification. |
-| App releases | One versioned API (`/v1`). Each app sends `X-App-Version`, and the API can return `426` to force an update. EAS Build and EAS Submit. Back up signing credentials. |
+| App releases | One versioned API (`/v1`). Each app sends `X-App-Version` on application calls. A missing, malformed or below-minimum release version receives `426` and “Please update”. The public health probe and CORS preflights remain accessible. EAS Build and EAS Submit. Back up signing credentials. |
 | Time | UTC in the database; Asia/Kolkata for display and date logic; all "today" logic goes through one clock helper that tests can control. |
 | Backups | RDS automated backups with point-in-time recovery (7–14 days). |
 | Monitoring | Sentry for API, worker and app; alerts on queue depth, dead letters and WhatsApp `action_needed`. |

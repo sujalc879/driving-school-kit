@@ -38,8 +38,7 @@ jobs:
       TEST_DATABASE_MIGRATE_URL: postgres://app_owner:app_owner@localhost:5432/driving_school_test
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-secret-ci-only-secret-ci-only
-      REFRESH_TOKEN_PEPPER: ci-only
-      DATA_ENCRYPTION_KEY: Y2ktb25seS0zMi1ieXRlLWtleS1mb3ItdGVzdHMhIQ==
+      REFRESH_TOKEN_PEPPER: ci-only-demo-refresh-pepper-at-least-32-bytes
       STORAGE_DRIVER: local
       STORAGE_LOCAL_DIR: .data/storage
       WHATSAPP_DRIVER: fake
@@ -59,4 +58,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       - run: pnpm db:migrate -- --test
-      - run: pnpm verify
+      - name: Verify with a fresh test encryption key
+        run: |
+          export DATA_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          pnpm verify

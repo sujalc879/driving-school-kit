@@ -2,8 +2,9 @@
   "expo": {
     "name": "Driving School",
     "slug": "driving-school",
+    "version": "0.2.0",
     "scheme": "drivingschool",
-    "plugins": ["expo-router", "expo-status-bar"],
+    "plugins": ["expo-router", "expo-status-bar", "expo-secure-store"],
     "web": {
       "output": "single"
     }
