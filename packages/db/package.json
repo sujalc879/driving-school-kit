@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.build.json",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
-    "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts"
+    "test": "dotenv -e ../../.env -- vitest run --no-file-parallelism --config ../../vitest.config.ts"
   },
   "exports": {
     ".": "./src/index.ts",

@@ -168,6 +168,24 @@ New owners and trainers replace temporary passwords using a five-minute, single-
 
 Revisit if additional company clients need admin access, authentication moves to a provider, or a user-facing account recovery flow is introduced.
 
+## ADR-022 · Book a daily course and reconcile school calendar changes
+
+**Status** Accepted · 2026-12-20
+
+Offer starts every 15 minutes within a Kolkata day. A school has working weekdays and holidays but no opening hours. Check the proposed dates in the seven-working-day window, including recurring commitments beyond already materialized bookings. Use the course duration and half-open intervals so consecutive classes can touch. Admission and trainer reassignment reject clashes atomically. During later generation, retain a conflict for review as in ADR-014. Reuse M2's school lock so competing admissions and calendar edits see committed decisions in sequence.
+
+Reopen calendar cancellations in place. The unique generated date covers cancelled rows too. Release surplus automatic bookings before restoring earlier dates, respect the remaining lessons and preserve manual history. Keep the enrollment's trainer and its future classes consistent during reassignment. Block deactivation while active enrollments remain. Archiving a student with any payment history stops future scheduling. Require guardian consent independently of WhatsApp permission for a minor's admission.
+
+Retain the strict M2 profile contract for installed clients. Use a separate owner Settings resource and a private local logo adapter under ADR-010. M3 adds SDK-matched `expo-image-picker` and `expo-crypto` for file selection and one UUID per admission form. Review these choices when schools need opening hours, vehicle schedules or production storage.
+
+## ADR-023 · Keep admission retries safe across contact changes and deletion
+
+**Status** Accepted · 2026-12-20
+
+The open form freezes an uncertain submission until the API returns a definite outcome. It replays the same UUID and fields even if the slot has disappeared. A permanent deletion cascades to the enrollment, so preserve a school-scoped `admission_request` retirement event in the same transaction. Key it by the request UUID and store only the original two response IDs. Look up the live enrollment first and the event second while holding the school write lock. This preserves replay without storing a second copy of student details. Retain these events for as long as replay is supported.
+
+Consent belongs to the contact that received it. A phone change clears the WhatsApp identifier and requires fresh confirmation to keep permission. A changed guardian needs separate confirmation for a minor. Profile edits preserve existing opt-outs.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

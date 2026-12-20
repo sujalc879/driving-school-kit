@@ -1,6 +1,7 @@
 export { findUserForLogin } from "./auth.js";
 export { disconnectDatabase, type Tx, withPlatform, withSchool } from "./client.js";
 export { DatabaseError, isClientRequestConflict, mapDatabaseError } from "./errors.js";
+export { commitments, freeSlots, type SlotQuery } from "./free-slots.js";
 export type {
   AuditLog,
   AuthSession,
@@ -23,3 +24,5 @@ export type {
 } from "./generated/prisma/client.js";
 export { createDatabaseHealthProbe } from "./health.ts";
 export { takeReceiptNumber } from "./receipt-counter.js";
+export { type GenerationResult, generateSessions, reconcileCalendar } from "./schedule.js";
+export { studentList } from "./student-list.js";

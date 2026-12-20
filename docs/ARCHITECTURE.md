@@ -84,6 +84,7 @@ flowchart LR
 - The admin pairs a time-based authenticator on the web and confirms a code before receiving a session. Each later sign-in requires a fresh code. The schools list, provisioning, plan updates and suspension require a verified admin session. Provisioning and plan updates write school-scoped audit entries in the same transaction.
 - Passwords instead of OTP in v1, to avoid paying for login messages.
 - Deactivating a trainer revokes all their sessions at once. The API checks `is_active` on every request. Their active enrollments must be reassigned first.
+- An owner can reassign an active enrollment to an available trainer. Future scheduled classes and unresolved clashes move together. Earlier classes retain their trainer. A clash rolls back the change. Resetting a trainer's password revokes old sessions and device tokens and requires another first-login password change.
 
 ## Data model (PostgreSQL)
 
@@ -149,14 +150,18 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
     WHERE (status IN ('scheduled', 'completed'));
   ```
 
-- **Deleting a student with payments archives them** (`archived_at`). A student with no payments can be hard-deleted.
+- **Deleting a student with payments archives them** (`archived_at`). Even a voided payment counts as history. Archive cancels active enrollments and upcoming classes and retains payment and receipt records. The owner confirms permanent deletion for a student without payments. Capture enrollment and class deletion audits before the cascade.
 - **Idempotency.**
   - `messages.idempotency_key` is unique, e.g. `lesson:<enrollment_lesson_id>`, `receipt:<payment_id>` or `course_completed:<enrollment_id>`.
   - `client_request_id` (a UUID the app creates once per form submission) is unique per school on enrollments and payments. A repeated request returns the original result.
 
 ## Key flows
 
+On student edits, changing the normalized student phone clears WhatsApp permission unless explicitly reconfirmed. Changing guardian name or normalized number requires fresh guardian confirmation for a minor. Existing opt-outs remain in force.
+
 ### A. Admission with first payment
+
+M3 implements admission without payment or outbound events. Its owner form uses the server's Kolkata date to require a date of birth and, through age 17, a guardian name, phone and consent even without WhatsApp opt-in. A school-scoped `clientRequestId` returns the same student and enrollment IDs on retry (201 for creation, 200 for replay). On an uncertain result, the open form retries the exact in-memory submission and UUID even if refreshed availability no longer lists that slot. Course fee, class length and ordered titles are copied at admission. Changes to the course apply to future admissions. Before permanent deletion, the school's audit log retains the request UUID and original response IDs only. A delayed retry returns those IDs without restoring the deleted records. The remaining payment and delivery steps below describe later milestones.
 
 1. The owner fills one form: student details, DOB, the WhatsApp consent checkbox, course (fee and lesson count fill in; a discount can be entered), trainer, start date and daily slot.
    - For a student under 18, guardian name, guardian phone and a guardian-consent checkbox are also required.
@@ -185,11 +190,13 @@ The owner taps **Record payment**. The screen shows total fee, paid so far and b
 
 ### D. Daily schedule
 
+Owner availability uses 15-minute start increments for classes that end by local midnight. Evaluate the first seven eligible working dates on or after the enrollment start and today, capped by lesson count. The picker excludes elapsed starts and checks every proposed interval, projecting remaining daily commitments when necessary. A class can begin exactly when another ends. Recheck under the school write lock. A stale admission slot returns HTTP 409 `SLOT_TAKEN` without creating a student. Later regeneration can flag a conflict as `needs_attention`. See ADR-022.
+
 **In one sentence:** each student has the same class time every working day. The system keeps the next 7 working days booked, but never more sessions than the lessons left, and stops when the last lesson is ticked.
 
 1. **When it runs.** Generation runs at admission, every night at 00:30 IST for every active enrollment, and right after a holiday is added or a slot is changed.
 2. **How many sessions.** `remaining = lessons_total − ticked lessons − future scheduled sessions`. It creates up to `remaining` sessions, on working days that aren't holidays, within the next 7 working days, at the enrollment's slot. Each one gets `generated_for = that date`. The unique index makes a re-run harmless.
-3. **Clash.** If a generated session clashes with another session of the same trainer (usually a one-day move), the generator inserts it with status `needs_attention` instead. That status is outside the overlap constraint. The owner sees it on Home and resolves it by moving or cancelling the class.
+3. **Clash.** If a generated session clashes with another session of the same trainer (usually a one-day move), the generator inserts it with status `needs_attention` instead. That status is outside the overlap constraint and consumes no lesson capacity. Continue filling eligible dates until the scheduled cap or window is reached. Reassignment preserves unresolved markers when scheduled bookings already fill the cap. The owner sees it on Home and resolves it by moving or cancelling the class.
 4. **Absence.** A missed class doesn't count as a lesson. The course simply runs one day longer.
 5. **Completion.** When the last lesson is ticked, future sessions are cancelled with `cancel_cause = course_completed` (flow E).
 
@@ -287,6 +294,8 @@ GROUP BY 1, 2 ORDER BY 1;   -- RLS adds the school filter
 
 ### L. Holidays
 
+Working-day changes and holidays take effect prospectively. Reconcile future classes under the school lock. Retain each cancelled generated row because it still owns its original date. When a day reopens, reuse eligible rows and release automatic bookings beyond the new window or lesson cap. Preserve manual cancellations, completed and absent classes, and deliberate moves. Use `holiday` for calendar cancellations and record whether the reason was a holiday, a closed weekday or a window adjustment. Adding or removing a holiday in M3 has no notification side effects.
+
 The owner adds a holiday date with a reason (e.g. Diwali). `scheduled` sessions on that date are cancelled with `cancel_cause = holiday`, generation tops up the window again, and affected trainers get a push. Removing a holiday regenerates sessions for that date.
 
 ## WhatsApp design
@@ -326,6 +335,8 @@ The owner adds a holiday date with a reason (e.g. Diwali). `scheduled` sessions 
 Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data anywhere, high contrast for sunlight.
 
 ### Owner (app + web)
+
+Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. Class actions, checklist overrides, nightly generation and fake notification events follow in M4.
 
 1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
 2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.

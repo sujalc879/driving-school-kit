@@ -1,4 +1,4 @@
-export const demoLessons = [
+export const defaultLessons = [
   "Cockpit checks",
   "Controls and mirrors",
   "Starting and stopping",

@@ -9,6 +9,7 @@
     "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts"
   },
   "exports": {
+    ".": "./src/index.ts",
     "./time": "./src/time.ts",
     "./contract": "./src/contract/index.ts",
     "./errors": "./src/errors.ts",

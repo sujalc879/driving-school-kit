@@ -1,6 +1,6 @@
+import { defaultLessons } from "@ds/shared";
 import { hash } from "@node-rs/argon2";
 import { type Tx, takeReceiptNumber, withPlatform, withSchool } from "../src/index.js";
-import { demoLessons } from "./lessons.js";
 
 export const demoPassword = "DrivingSchoolDemo!26";
 
@@ -124,7 +124,7 @@ async function seedSchool(school: DemoSchool, passwordHash: string) {
     await tx.courseLesson.createMany({
       skipDuplicates: true,
       data: courseIds.flatMap((courseId) =>
-        demoLessons.map((title, index) => ({ schoolId, courseId, seq: index + 1, title })),
+        defaultLessons.map((title, index) => ({ schoolId, courseId, seq: index + 1, title })),
       ),
     });
 
@@ -159,7 +159,7 @@ async function seedSchool(school: DemoSchool, passwordHash: string) {
           courseId: courseIds[courseIndex],
           trainerId: trainerIds[courseIndex],
           feePaise: 650_000,
-          lessonsTotal: demoLessons.length,
+          lessonsTotal: defaultLessons.length,
           slotStart: new Date(`1970-01-01T0${7 + Math.floor(index / 2)}:00:00Z`),
           slotMinutes: 30,
           startDate: date("2026-03-30"),
@@ -168,7 +168,7 @@ async function seedSchool(school: DemoSchool, passwordHash: string) {
       });
       await tx.enrollmentLesson.createMany({
         skipDuplicates: true,
-        data: demoLessons.map((title, lesson) => ({
+        data: defaultLessons.map((title, lesson) => ({
           schoolId,
           enrollmentId,
           seq: lesson + 1,

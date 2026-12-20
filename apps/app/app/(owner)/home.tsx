@@ -6,6 +6,7 @@ import { Text, View } from "react-native";
 import { errorMessage } from "../../src/api/client";
 import { useSaveProfile, useSchoolProfile } from "../../src/api/hooks/schools";
 import { AccountActions } from "../../src/auth/account-actions";
+import { OwnerNavigation } from "../../src/owner/navigation";
 import { Button, Field, Notice, Page, styles, useAction } from "../../src/ui/forms";
 
 function NameForm({ profile, close }: { profile: SchoolProfile; close: () => void }) {
@@ -44,7 +45,7 @@ export default function Home() {
       {school.data && (
         <>
           <Text style={styles.heading}>{school.data.name}</Text>
-          <Text style={styles.text}>No classes to show.</Text>
+          <OwnerNavigation />
           {edit ? (
             <NameForm profile={school.data} close={() => setEdit(false)} />
           ) : (
