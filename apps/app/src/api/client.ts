@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 type ApiRequest = {
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
   accessToken?: string;
   signal?: AbortSignal;

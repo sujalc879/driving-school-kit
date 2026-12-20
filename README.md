@@ -44,6 +44,12 @@ COMMIT;
 SELECT count(*) FROM students;
 ```
 
+## Try owner setup
+
+Use the [M3 walkthrough](docs/plans/M3-school-setup.md#concrete-steps) for a disposable school database. Keep the existing development volume and secrets. Sign in with `owner1@example.test` and the initial password printed by the disposable seed. Use `owner2@example.test` to check isolation.
+
+Set the working week and logo in Settings. Add a course with the 25 default lessons and add a trainer. Open **Add student**, pick a free time and save. Check the schedule from the student's profile. Add a holiday on a class date and verify the replacement at the end of the window. Removing the holiday restores the original date. M3 records admissions without payments or messages. The [acceptance steps](docs/plans/M3-school-setup.md#validation-and-acceptance) include exact dates and the physical phone checks.
+
 ## What's in this kit
 
 ```

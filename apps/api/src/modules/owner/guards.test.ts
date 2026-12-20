@@ -1,0 +1,89 @@
+import { randomUUID } from "node:crypto";
+import { withSchool } from "@ds/db";
+import { expect, it } from "vitest";
+import { startSession } from "../auth/session.js";
+import { fixture, trainerPhone } from "./fixtures.js";
+
+const { app, schoolId, call } = fixture();
+it("guards every owner setup route", async () => {
+  const id = randomUUID(),
+    phone = await trainerPhone(),
+    temporaryPassword = randomUUID();
+  const trainer = await withSchool(schoolId, async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        schoolId,
+        role: "trainer",
+        phoneE164: phone,
+        name: "Trainer",
+        passwordHash: randomUUID(),
+      },
+    });
+    return startSession(tx, app.authCrypto, user, "android");
+  });
+  const contact = { name: "Test", phone };
+  const slot = { courseId: id, trainerId: id, startDate: "2027-01-04" };
+  const reads = [
+    "settings",
+    "settings/logo",
+    "courses",
+    `courses/${id}`,
+    "trainers",
+    "holidays",
+    "students",
+    `students/${id}`,
+    "schedule?date=2027-01-04&view=day",
+    `free-slots?${new URLSearchParams(slot)}`,
+  ];
+  const writes: [Parameters<typeof call>[0], string, object?][] = [
+    ["PATCH", "settings", { name: "New" }],
+    ["PUT", "settings/logo", { mimeType: "image/png", base64: "AAAA" }],
+    ["DELETE", "settings/logo"],
+    ["POST", "courses", { name: "Test", feePaise: 0 }],
+    ["PATCH", `courses/${id}`, { name: "Test" }],
+    ["POST", "trainers", { ...contact, temporaryPassword }],
+    ["PATCH", `trainers/${id}`, contact],
+    ["POST", `trainers/${id}/reset-password`, { temporaryPassword }],
+    ["POST", `trainers/${id}/deactivate`, {}],
+    ["POST", "holidays", { date: slot.startDate, reason: "Test" }],
+    ["PATCH", `holidays/${id}`, { reason: "Test" }],
+    ["DELETE", `holidays/${id}`],
+    [
+      "POST",
+      "admissions",
+      {
+        ...slot,
+        student: { ...contact, dob: "2001-01-01", whatsappOptIn: false },
+        slotStart: "07:00",
+        clientRequestId: id,
+      },
+    ],
+    ["PATCH", `students/${id}`, contact],
+    ["DELETE", `students/${id}`],
+    ["PATCH", `enrollments/${id}/trainer`, { trainerId: id }],
+  ];
+  for (const [method, path, body] of [
+    ...reads.map((p) => ["GET", p, undefined] as const),
+    ...writes,
+  ]) {
+    const denied = await call(method, path, body, trainer.accessToken);
+    expect(denied.statusCode, path).toBe(403);
+    expect(denied.body).not.toMatch(/fee|balance|payment/i);
+    expect((await call(method, path, body, "")).statusCode, path).toBe(401);
+    const injected = body
+      ? await call(method, path, { ...body, schoolId })
+      : await call(method, `${path + (path.includes("?") ? "&" : "?")}school_id=${schoolId}`);
+    expect(injected.statusCode, path).toBe(400);
+    if (method === "DELETE")
+      expect((await call(method, path, { school_id: schoolId })).statusCode, path).toBe(400);
+  }
+  for (const planStatus of ["expired", "suspended"] as const) {
+    await withSchool(schoolId, (tx) =>
+      tx.school.update({ where: { id: schoolId }, data: { planStatus } }),
+    );
+    for (const [method, path, body] of writes)
+      expect((await call(method, path, body)).json().error.code, path).toBe("SCHOOL_READ_ONLY");
+    expect((await call("GET", "settings")).json().readOnly).toBe(true);
+    expect(await withSchool(schoolId, (tx) => tx.auditLog.count())).toBe(0);
+  }
+});

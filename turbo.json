@@ -54,7 +54,9 @@
         "JWT_ACCESS_SECRET",
         "REFRESH_TOKEN_PEPPER",
         "DATA_ENCRYPTION_KEY",
-        "MIN_APP_VERSION"
+        "MIN_APP_VERSION",
+        "STORAGE_DRIVER",
+        "STORAGE_LOCAL_DIR"
       ]
     },
     "@ds/api#test": {
@@ -73,7 +75,9 @@
         "JWT_ACCESS_SECRET",
         "REFRESH_TOKEN_PEPPER",
         "DATA_ENCRYPTION_KEY",
-        "MIN_APP_VERSION"
+        "MIN_APP_VERSION",
+        "STORAGE_DRIVER",
+        "STORAGE_LOCAL_DIR"
       ]
     },
     "@ds/worker#dev": {

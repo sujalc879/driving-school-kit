@@ -62,7 +62,7 @@ it("routes each role and preserves the read-only Save error", async () => {
     expect(container.textContent).toBe("Redirected");
     await act(async () => root.render(createElement(Home)));
     expect(container.textContent).toContain("Test Motor School");
-    expect(container.textContent).toContain("No classes to show.");
+    expect(container.textContent).toContain("Schedule");
     await click("Edit school name");
     const field = container.querySelector<HTMLInputElement>('input[aria-label="School name"]');
     if (!field) throw new Error("School name field is missing");

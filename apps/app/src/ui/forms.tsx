@@ -59,21 +59,40 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
 });
 
-export function Page({ title, children }: PropsWithChildren<{ title: string }>) {
+export function Page({
+  title,
+  children,
+  wide,
+  before,
+  renderList,
+}: PropsWithChildren<{
+  title: string;
+  wide?: boolean;
+  before?: React.ReactNode;
+  renderList?: (header: React.ReactElement) => React.ReactNode;
+}>) {
+  const header = (
+    <View style={[styles.shell, wide && { maxWidth: 1240 }]}>
+      {before}
+      <Text accessibilityRole="header" style={styles.title}>
+        {title}
+      </Text>
+      {children}
+    </View>
+  );
   return (
     <SafeAreaView style={styles.page}>
       <KeyboardAvoidingView
         style={styles.page}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-          <View style={styles.shell}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {title}
-            </Text>
-            {children}
-          </View>
-        </ScrollView>
+        {renderList ? (
+          renderList(header)
+        ) : (
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            {header}
+          </ScrollView>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -135,11 +154,12 @@ export function Field<T extends FieldValues>({
             accessibilityLabel={label}
             {...props}
             onBlur={field.onBlur}
-            onChangeText={(value) =>
+            onChangeText={(value) => {
+              props.onChangeText?.(value);
               field.onChange(
                 value === "" && nullable ? null : value === "" && optional ? undefined : value,
-              )
-            }
+              );
+            }}
             value={field.value ?? ""}
             style={styles.input}
           />

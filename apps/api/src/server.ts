@@ -9,7 +9,14 @@ import { registerAdminAuthRoutes } from "./modules/admin/auth/routes.js";
 import { adminSchoolsRoutes } from "./modules/admin/schools/routes.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { admissionsRoutes } from "./modules/owner/admissions/routes.js";
+import { coursesRoutes } from "./modules/owner/courses/routes.js";
+import { holidaysRoutes } from "./modules/owner/holidays/routes.js";
+import { scheduleRoutes } from "./modules/owner/schedule/routes.js";
 import { ownerSchoolProfileRoutes } from "./modules/owner/school-profile/routes.js";
+import { settingsRoutes } from "./modules/owner/settings/routes.js";
+import { studentsRoutes } from "./modules/owner/students/routes.js";
+import { trainersRoutes } from "./modules/owner/trainers/routes.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
@@ -52,6 +59,13 @@ export function buildApp() {
   app.register(registerAdminAuthRoutes);
   app.register(adminSchoolsRoutes);
   app.register(ownerSchoolProfileRoutes);
+  app.register(admissionsRoutes);
+  app.register(studentsRoutes);
+  app.register(holidaysRoutes);
+  app.register(scheduleRoutes);
+  app.register(trainersRoutes);
+  app.register(coursesRoutes);
+  app.register(settingsRoutes);
   app.register(healthRoutes, settings);
   return app;
 }
