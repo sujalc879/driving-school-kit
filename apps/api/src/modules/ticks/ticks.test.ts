@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { takeReceiptNumber, withSchool } from "@ds/db";
-import { tickResultSchema, tickSchema } from "@ds/shared/contract";
+import { tickResultSchema, tickSchema, trainerSchema } from "@ds/shared/contract";
 import { setTestNow } from "@ds/shared/time";
 import { afterEach, expect, it } from "vitest";
+import { trainerPhone } from "../owner/fixtures.js";
 import { classroom } from "../trainer/fixtures.js";
 import { skipReason } from "./messages.js";
 import { tickLesson } from "./service.js";
@@ -47,6 +48,57 @@ it("ticks once and undoes the exact tick", async () => {
     "UNDO_EXPIRED",
   );
 });
+it.each(["free", "clash", "elapsed"])(
+  "undoes an owner's tick after reassignment (%s)",
+  async (scenario) => {
+    const r = await a.enroll();
+    const next =
+      scenario === "clash"
+        ? (await a.enroll(1)).trainerId
+        : trainerSchema.parse(
+            (
+              await a.call("POST", "trainers", {
+                name: "Replacement",
+                phone: await trainerPhone(),
+                temporaryPassword: randomUUID(),
+              })
+            ).json(),
+          ).id;
+    if (scenario === "elapsed") {
+      await withSchool(schoolId, (tx) =>
+        tx.classSession.update({
+          where: { id: r.sessions[0]?.id },
+          data: { startsAt: new Date(+r.at - 3600000), endsAt: new Date(+r.at - 1800000) },
+        }),
+      );
+    }
+    const input = r.tick(0);
+    const tick = tickResultSchema.parse((await a.call("POST", "ticks", input)).json());
+    const path = `ticks/${tick.tickId}`;
+    expect(
+      (await a.call("PATCH", `enrollments/${r.enrollmentId}/trainer`, { trainerId: next }))
+        .statusCode,
+    ).toBe(200);
+    expect((await r.request("GET", r.path)).statusCode).toBe(404);
+    expect((await r.request("DELETE", path)).statusCode).toBe(404);
+    expect((await b.call("DELETE", path)).statusCode).toBe(404);
+    expect((await a.call("GET", r.path)).json().lessons[0].undo.tickId).toBe(tick.tickId);
+    expect((await a.call("DELETE", path)).statusCode).toBe(200);
+    expect((await a.call("DELETE", path)).statusCode).toBe(200);
+    expect((await a.call("POST", "ticks", input)).json().tickId).toBe(tick.tickId);
+    expect((await a.call("GET", r.path)).json().done).toBe(0);
+    const original = await withSchool(schoolId, (tx) =>
+      tx.classSession.findFirstOrThrow({
+        where: { enrollmentId: r.enrollmentId, generatedFor: new Date("2027-01-04") },
+      }),
+    );
+    expect(original).toMatchObject({
+      id: r.sessions[0]?.id,
+      status: scenario === "clash" ? "needs_attention" : "scheduled",
+      trainerId: scenario === "elapsed" ? r.trainerId : next,
+    });
+  },
+);
 it("reverses a three-lesson completion", async () => {
   const r = await a.enroll();
   await withSchool(schoolId, (tx) =>

@@ -12,7 +12,7 @@ Suresh opens Today on his phone, sees Ravi at 7:00 AM, ticks a lesson and can un
 - [x] (2026-12-21 18:54 IST) Read root and package AGENTS.md, docs/PLANS.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/BUILD_GUIDE.md, docs/RESEARCH_NOTES.md, the M0–M3 ExecPlans and the verify-change, add-api-endpoint and add-tenant-table skills. Traced M3 booking, calendar and reassignment paths.
 - [x] (2026-12-21 18:55 IST) Started existing Compose services, checked the three test database targets and fake drivers and ran `pnpm verify`. All 129 M3 tests passed.
 - [x] (2026-12-21 19:00 IST) Wrote and reviewed `docs/plans/M4-trainer-schedule.md`, the only file touched. Checked all five scope items and five walkthroughs against the build guide. Repeated `pnpm verify` with all 129 tests passing.
-- [x] (2026-12-21 19:06 IST) The owner approved the M4 plan and decisions and requested implementation in a new thread. Recorded approval in `docs/plans/M4-trainer-schedule.md`. Commit, push, PR and merge still require separate approval.
+- [x] (2026-12-21 19:06 IST) The owner approved the M4 plan and decisions and requested implementation in a new thread. Recorded approval in `docs/plans/M4-trainer-schedule.md`.
 - [x] (2026-12-21 19:11 IST) Step 1. Add protected storage, disposable fixtures and schema tests. packages/db prisma schema and 20261221134000 migration, seed/m4.ts, test/{tables,rls.test,schema-guard.test}.ts and architecture/ADR-024. Two guarded resets passed, 39 focused and 131 full tests passed.
 - [x] (2026-12-21 19:12 IST) Step 2. Extend M3 scheduling and availability for effective dates and single-class edits. packages/db/src/{calendar,index,session-changes}.ts, test/session-changes.test.ts and owner/students/service.ts. Shared candidate lookup reaches M3 free slots and generation. 6 scheduling, 16 owner and 132 full tests passed.
 - [x] (2026-12-21 19:19 IST) Step 3. Wire nightly and on-demand generation and the fake push worker. apps/worker/src/{schedule,schedule.test,push,index,heartbeat.test}.ts, api/src/plugins/after-commit.ts, integrations/src/push/fake.ts, manifests, turbo.json and lockfile. Offline install, 4 focused and 133 full tests passed.
@@ -37,7 +37,14 @@ Suresh opens Today on his phone, sees Ravi at 7:00 AM, ticks a lesson and can un
 
 - [x] (2026-12-22 00:32 IST) Post-fix pnpm build and pnpm verify passed across all six packages. All 175 tests ran uncached with zero occurrences of the pg queue warning. git diff --check passed. The .env checksum, Compose service IDs and mounts still match the baseline.
 
+- [x] (2026-12-22 00:36 IST) Opened [PR #6](https://github.com/sujalc879/driving-school-kit/pull/6) from m4-trainer-schedule. Reviewed the migration, API, worker, client and emulator helpers. GitHub Actions passed on the initial revision. GitGuardian flagged the smoke login script in the original commit.
+- [x] (2026-12-22 00:42 IST) Fixed two review findings in apps/api/src/modules/ticks/{service,undo,ticks.test}.ts, packages/db/src/session-changes.ts, apps/app/src/api/hooks/class-actions.ts and apps/app/src/trainer/{checklist.tsx,classroom.test.ts}. Updated flow E in docs/ARCHITECTURE.md. The focused API and app suites passed 18 and 14 tests. All six packages built and passed typechecks. All 182 tests ran uncached and passed, with no pg deprecation. git diff --check passed.
+
 ## Surprises & Discoveries
+
+An enrollment can change trainers during an owner's Undo window. The completed class retains the earlier trainer. The original Undo lookup returned 404 in all three regression cases. A separate render test showed a pending checklist read could consume the whole Undo window. The new tests exercise delayed reads and HTTP 403, 404 and 503.
+
+GitGuardian reported a generic password in scripts/android_smoke.py at 6c0a91a. Inspection found a runtime UUID from the private fixture and a replacement generated with Python secrets. The revised helper validates a canonical version 4 UUID. Mocked input tests rejected six malformed fixtures and accepted two valid runs with different random replacements. GitGuardian also checks prior commits in the PR.
 
 Tracing the non-failing pg 8.23.1 deprecation during the owner walkthrough and focused API tests located overlapping queries in Prisma 7.10.1’s query interpreter through PgTransaction.performIO. No application-level parallel query on the same transaction was found in the new handlers. Recheck the adapter before upgrading to pg 9. A single Prisma read was sufficient to trigger it. See the pipelining follow-up below.
 
@@ -63,7 +70,11 @@ The initial migration's `class_sessions_generated_date_key` includes cancelled r
 
 ## Decision Log
 
-2026-12-22. Follow ADR-026 for independent relation reads on a transaction connection. Preserve the sequential awaits for tenant setup, locks and dependent queries. Keep the locked pg 8.23.1 runtime. The owner authorized committing and pushing M4 on the existing branch after investigation. Opening a PR, merging and starting M5 require separate approval.
+2026-12-22. The owner authorized PR review and a merge into main conditional on passing checks and a satisfactory review. M5 remains a separate milestone.
+
+2026-12-22. Apply ADR-024 to owner replay and Undo even after reassignment. Keep actor and tenant checks, preserve elapsed class history and check future conflicts under the school lock. Apply the confirmed tick response immediately in the identity-scoped checklist cache and refresh the server schedule in the background.
+
+2026-12-22. Follow ADR-026 for independent relation reads on a transaction connection. Preserve the sequential awaits for tenant setup, locks and dependent queries. Keep the locked pg 8.23.1 runtime. The owner authorized committing and pushing M4 on the existing branch after investigation.
 
 2026-12-22. Resume the existing isolated 25-lesson fixture after the pause. The persisted 5 PM move and zero completed lessons established the owner test baseline without a reset. Retain the verified emulator installation and stop the guest after acceptance.
 
@@ -86,6 +97,8 @@ The owner approved these decisions on 2026-12-21.
 | Regenerate synchronously on changes and on owner request. Reuse the same generator per enrollment at night. Use an isolated fixture for each course length. | Users see changes immediately, failed jobs retry independently and testing never shortens a real enrollment. | 2026-12-21 |
 
 ## Outcomes & Retrospective
+
+PR review added seven passing regression cases. The former trainer and another school's owner still get 404. An owner can undo after reassignment and a busy replacement produces an actionable clash. Undo stayed usable after 55 seconds of delayed reads and a transient server failure. The follow-up used API, render and simulated fixture checks. The web and emulator walkthroughs below preceded these changes.
 
 The new two-school regression failed before enabling pipelining and passed afterward. The focused run used NODE_OPTIONS=--throw-deprecation for 45 DB, 13 API and 12 worker tests. Each school got its own student, trainer, class and dated slot through the same tenant transaction. No warning filter or driver downgrade is involved. The final build exported the web app and verification passed all 175 tests without the pg warning.
 

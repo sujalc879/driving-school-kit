@@ -46,11 +46,18 @@ export function useClassActions() {
     if (last.current?.intent !== key) last.current = { intent: key, id: randomUUID() };
     return last.current.id;
   }
+  function updateChecklist(id: string, apply: (data: TimedChecklist) => TimedChecklist) {
+    const queryKey = [...key, "checklist", id];
+    const error = cache.getQueryState(queryKey)?.error;
+    // A late write response must not redisplay a checklist after access was lost.
+    if (error && !retryRead(0, error)) return;
+    cache.setQueryData<TimedChecklist>(queryKey, (data) => data && apply(data));
+  }
   async function write<T>(
     path: string,
     schema: { parse: (value: unknown) => T },
     body?: unknown,
-    onSuccess?: (result: T) => void,
+    applyReceipt?: (result: T) => void,
   ) {
     if (!isOnline()) throw new Error("You're offline. Reconnect before saving.");
     try {
@@ -60,8 +67,10 @@ export function useClassActions() {
       });
       const result = schema.parse(data);
       last.current = null;
-      onSuccess?.(result);
-      await cache.invalidateQueries({ queryKey: [role] });
+      applyReceipt?.(result);
+      // The undo window is already running. Never wait on background reads for a confirmed tick.
+      const refresh = cache.invalidateQueries({ queryKey: [role] });
+      if (!applyReceipt) await refresh;
       return result;
     } catch (error) {
       if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {
@@ -80,16 +89,50 @@ export function useClassActions() {
         "ticks",
         tickResultSchema,
         tickSchema.parse({ ...input, clientRequestId: requestId(input) }),
-        ({ tickId, undoUntil, serverNow }) => {
-          cache.setQueryData<TimedChecklist>([...key, "checklist", input.enrollmentId], (data) => {
-            if (!data) return;
+        ({
+          tickId,
+          undoUntil,
+          serverNow,
+          completedAt,
+          courseCompleted,
+          lessonId,
+          enrollmentId,
+        }) => {
+          updateChecklist(enrollmentId, (data) => {
             const deadline = undoDeadline(sampled, serverNow, undoUntil, data.deadlines[tickId]);
-            return { ...data, deadlines: { ...data.deadlines, [tickId]: deadline } };
+            const lessons = data.lessons.map((lesson) =>
+              lesson.id === lessonId
+                ? { ...lesson, completedAt, undo: { tickId, undoUntil } }
+                : lesson,
+            );
+            return {
+              ...data,
+              lessons,
+              done: lessons.filter((lesson) => lesson.completedAt).length,
+              status: courseCompleted ? "completed" : data.status,
+              sessions: data.sessions.map((s) =>
+                s.sessionId === input.sessionId ? { ...s, status: "completed" } : s,
+              ),
+              deadlines: { ...data.deadlines, [tickId]: deadline },
+            };
           });
         },
       );
     },
-    undo: (id: string) => write(`ticks/${id}`, undoResultSchema),
+    undo: (id: string) =>
+      write(`ticks/${id}`, undoResultSchema, undefined, ({ enrollmentId }) => {
+        updateChecklist(enrollmentId, (data) => {
+          if (!data.lessons.some((lesson) => lesson.undo?.tickId === id)) return data;
+          return {
+            ...data,
+            status: "active",
+            done: data.done - 1,
+            lessons: data.lessons.map((lesson) =>
+              lesson.undo?.tickId === id ? { ...lesson, completedAt: null, undo: null } : lesson,
+            ),
+          };
+        });
+      }),
     absent: (id: string, expectedStartsAt: string) =>
       write(
         `sessions/${id}/absent`,

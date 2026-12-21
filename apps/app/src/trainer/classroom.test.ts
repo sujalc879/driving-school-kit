@@ -69,6 +69,14 @@ const card = {
 const lessonId = randomUUID(),
   tickId = randomUUID();
 const undo = { tickId, undoUntil: "2027-01-04T01:26:00.000Z" };
+const receipt = {
+  ...undo,
+  lessonId,
+  enrollmentId,
+  serverNow,
+  completedAt: serverNow,
+  courseCompleted: true,
+};
 function checklist(done = false) {
   return {
     ...student,
@@ -159,14 +167,7 @@ it("renders Today and Checklist with a timed Undo", async () => {
         confirmSecond: false,
       });
       done = true;
-      return {
-        ...undo,
-        lessonId,
-        enrollmentId,
-        serverNow,
-        completedAt: serverNow,
-        courseCompleted: true,
-      };
+      return receipt;
     }
     if (path.endsWith(`/ticks/${tickId}`)) {
       done = false;
@@ -200,6 +201,59 @@ it("renders Today and Checklist with a timed Undo", async () => {
   expect(container.textContent).not.toContain("Undo");
   expect(container.textContent).not.toMatch(/fee|payment|balance/i);
 });
+it("can undo the last tick while the checklist refresh is still pending", async () => {
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  mocks.request
+    .mockResolvedValueOnce(checklist())
+    .mockResolvedValueOnce(receipt)
+    .mockImplementationOnce(async () => {
+      await delayed;
+      return checklist(true);
+    })
+    .mockResolvedValueOnce({ enrollmentId, lessonId })
+    .mockResolvedValueOnce(checklist());
+  await render(Checklist);
+  await click("1. Mirrors");
+  expect(client.isFetching()).toBe(1);
+  expect(container.textContent).toContain("Course completed");
+  expect(container.textContent).toContain("60s");
+  await advance(55000);
+  expect(container.textContent).toContain("5s");
+  await click("Undo");
+  expect(mocks.request).toHaveBeenCalledWith(
+    `/v1/trainer/ticks/${tickId}`,
+    expect.objectContaining({ method: "DELETE" }),
+  );
+  release();
+  await advance();
+  expect(container.textContent).not.toContain("Undo");
+  expect(container.textContent).toContain("Next lesson");
+});
+
+it.each([403, 404, 503])("protects checklist data after a %i refresh failure", async (status) => {
+  mocks.request
+    .mockResolvedValueOnce(checklist())
+    .mockResolvedValueOnce(receipt)
+    .mockRejectedValue(new ApiError(status, "READ_FAILED", "Refresh failed"));
+  await render(Checklist);
+  await click("1. Mirrors");
+  await advance(8000);
+  expect(container.textContent).toContain("Refresh failed");
+  expect(container.textContent).not.toContain("Ravi");
+  if (status === 503) {
+    mocks.request
+      .mockResolvedValueOnce({ enrollmentId, lessonId })
+      .mockResolvedValueOnce(checklist());
+    await click("Undo");
+    expect(container.textContent).toContain("Next lesson");
+  } else {
+    expect(container.textContent).not.toContain("Undo");
+  }
+});
+
 it("requires second-lesson confirmation and gates owner overrides, offline and read-only actions", async () => {
   mocks.role = "owner";
   let readOnly = false;
@@ -208,14 +262,7 @@ it("requires second-lesson confirmation and gates owner overrides, offline and r
       if (path.endsWith("/checklist")) return { ...checklist(), readOnly };
       if (path.endsWith("/ticks") && !req.body?.confirmSecond)
         throw new ApiError(409, "SECOND_LESSON_CONFIRMATION_REQUIRED", "Confirm second");
-      return {
-        ...undo,
-        lessonId,
-        enrollmentId,
-        serverNow,
-        completedAt: serverNow,
-        courseCompleted: true,
-      };
+      return receipt;
     },
   );
   await render(Checklist);

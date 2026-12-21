@@ -4,7 +4,7 @@ import type { SessionIdentity, Tick, TickResult } from "@ds/shared/contract";
 import { AppError } from "../../plugins/errors.js";
 import { audit, missing } from "../owner/common.js";
 import { lockEnrollment, priorRequest } from "../trainer/request.js";
-import { dayRange } from "../trainer/service.js";
+import { assigned, dayRange } from "../trainer/service.js";
 import { recordMessages } from "./messages.js";
 import { snapshot } from "./schema.js";
 
@@ -36,7 +36,7 @@ export async function tickLesson(tx: Tx, input: Tick, session: SessionIdentity, 
     const data = snapshot.parse(prior.after);
     if (data.sessionId)
       await tx.classSession.findUniqueOrThrow({
-        where: { id: data.sessionId, enrollmentId, trainerId },
+        where: { id: data.sessionId, enrollmentId, trainerId: assigned(session) },
         select: { id: true },
       });
     return { created: false, result: receipt(prior.id, prior.at, clock(), data) };

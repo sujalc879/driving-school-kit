@@ -24,6 +24,7 @@ type Change =
   | { action: "move"; date: string; slotStart: string }
   | { action: "daily"; effectiveOn: string; slotStart: string };
 const snapshot = (s: ClassSession) => ({
+  trainerId: s.trainerId,
   status: s.status,
   startsAt: s.startsAt.toISOString(),
   cancelCause: s.cancelCause,
@@ -32,7 +33,10 @@ export async function updateClass(
   tx: Tx,
   s: ClassSession,
   data: Partial<
-    Pick<ClassSession, "status" | "startsAt" | "endsAt" | "reason" | "cancelCause" | "movedFrom">
+    Pick<
+      ClassSession,
+      "trainerId" | "status" | "startsAt" | "endsAt" | "reason" | "cancelCause" | "movedFrom"
+    >
   >,
   who: Who,
 ) {

@@ -221,8 +221,8 @@ The trainer or an owner using the explicit checklist override can undo only thei
 1. The trainer taps a student in Today. The checklist opens with the next unticked lesson highlighted.
 2. **Tick.** The API sets `completed_at` and `completed_by`. If the student has a session today, it is marked completed and linked through `session_id`. If not, the lesson is still recorded with `session_id = null` (an extra class).
    - The `lesson_completed` message row is created with `send_after = now + 60 s`.
-   - An **Undo** bar shows for 60 seconds.
-3. **Undo** within 60 s clears the tick, returns the session to `scheduled` when its final linked tick is removed, and marks the message `skipped` (`skip_reason = undone`).
+   - The **Undo** bar uses the deadline in the tick response immediately, even if the checklist is still refreshing. A temporary read failure keeps Undo available. Loss of access hides it.
+3. **Undo** within 60 s clears the tick, returns the session to `scheduled` when its final linked tick is removed, and marks the message `skipped` (`skip_reason = undone`). An owner can reverse their own tick after reassignment. A restored future class follows the new trainer, with a clash sent to `needs_attention`. Earlier classes keep their original trainer. The former trainer loses access on reassignment.
 4. Ticking a second lesson in the same class asks for confirmation. Lessons can be ticked out of order.
 5. **Last lesson.**
    - The enrollment is marked completed.

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ApiError } from "../api/client";
 import { useClassActions } from "../api/hooks/class-actions";
-import { useChecklist, useClassroom } from "../api/hooks/trainer";
+import { retryRead, useChecklist, useClassroom } from "../api/hooks/trainer";
 import { Choice, State, ui } from "../owner/ui";
 import { Button, Notice, Page, styles } from "../ui/forms";
 import { Back, Call, look, Progress } from "./common";
@@ -49,7 +49,7 @@ function ChecklistView({
   const [last, setLast] = useState<string>();
   const data = query.data;
   const before = <Back owner={owner} />;
-  if (!data || query.error)
+  if (!data || (query.error && !retryRead(0, query.error)))
     return (
       <Page title="Checklist" before={before}>
         <State query={query} />
@@ -101,7 +101,7 @@ function ChecklistView({
           <Notice message={action.error} />
         </View>
       )}
-      {confirm && (
+      {confirm && !query.error && (
         <View style={styles.card}>
           <Text style={styles.label}>Record another lesson in this class?</Text>
           <View style={styles.row}>
@@ -114,7 +114,7 @@ function ChecklistView({
           </View>
         </View>
       )}
-      {!confirm && latest && editable && (
+      {(!confirm || query.error) && latest && editable && (
         <UndoBar
           key={latest.undo?.tickId}
           lesson={latest}
@@ -125,6 +125,12 @@ function ChecklistView({
       )}
     </>
   );
+  if (query.error)
+    return (
+      <Page title="Checklist" before={before} footer={footer}>
+        <State query={query} />
+      </Page>
+    );
   return (
     <Page title={data.name} before={before} footer={footer}>
       <View style={look.split}>

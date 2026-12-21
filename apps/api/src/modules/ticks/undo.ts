@@ -1,11 +1,33 @@
-import { calendar, closed, generateSessions, type Tx, trimBookings, updateClass } from "@ds/db";
+import {
+  type ClassSession,
+  calendar,
+  closed,
+  generateSessions,
+  type Tx,
+  trimBookings,
+  updateClass,
+} from "@ds/db";
 import { istDate } from "@ds/shared";
 import type { SessionIdentity } from "@ds/shared/contract";
 import { AppError } from "../../plugins/errors.js";
 import { type Actor, audit, missing } from "../owner/common.js";
 import { lockEnrollment } from "../trainer/request.js";
+import { assigned } from "../trainer/service.js";
 import { skipUndone } from "./messages.js";
 import { snapshot } from "./schema.js";
+
+function conflictingClass(tx: Tx, row: ClassSession, trainerId: string) {
+  return tx.classSession.findFirst({
+    where: {
+      id: { not: row.id },
+      trainerId,
+      status: { in: ["scheduled", "completed"] },
+      startsAt: { lt: row.endsAt },
+      endsAt: { gt: row.startsAt },
+    },
+    select: { id: true },
+  });
+}
 
 async function reopen(tx: Tx, enrollmentId: string, who: Actor) {
   const transitions = await tx.auditLog.findMany({
@@ -45,15 +67,7 @@ async function reopen(tx: Tx, enrollmentId: string, who: Actor) {
       await updateClass(tx, row, { cancelCause: "holiday", reason: "School closed" }, who);
       continue;
     }
-    const clash = await tx.classSession.findFirst({
-      where: {
-        trainerId: row.trainerId,
-        status: { in: ["scheduled", "completed"] },
-        startsAt: { lt: row.endsAt },
-        endsAt: { gt: row.startsAt },
-      },
-      select: { id: true },
-    });
+    const clash = await conflictingClass(tx, row, row.trainerId);
     await updateClass(
       tx,
       row,
@@ -75,11 +89,13 @@ export async function undoTick(
   });
   const { lessonId, enrollmentId, sessionId } = snapshot.parse(tick.after);
   const e = await lockEnrollment(tx, enrollmentId, session);
-  await tx.$queryRaw`SELECT id FROM class_sessions WHERE enrollment_id=${enrollmentId}::uuid AND trainer_id=${e.trainerId}::uuid ORDER BY id FOR UPDATE`;
+  // An owner can undo their own tick even if the completed class predates reassignment.
+  const trainer = assigned(session) ?? null;
+  await tx.$queryRaw`SELECT id FROM class_sessions WHERE enrollment_id=${enrollmentId}::uuid AND (${trainer}::uuid IS NULL OR trainer_id=${trainer}::uuid) ORDER BY id FOR UPDATE`;
   await tx.$queryRaw`SELECT id FROM enrollment_lessons WHERE enrollment_id=${enrollmentId}::uuid AND id=${lessonId}::uuid FOR UPDATE`;
   const row = sessionId
     ? await tx.classSession.findUniqueOrThrow({
-        where: { id: sessionId, enrollmentId, trainerId: e.trainerId },
+        where: { id: sessionId, enrollmentId, trainerId: assigned(session) },
       })
     : null;
   const lesson = await tx.enrollmentLesson.findUniqueOrThrow({
@@ -113,12 +129,16 @@ export async function undoTick(
     }))
   ) {
     const unavailable = closed(await calendar(tx), istDate(row.startsAt));
+    // Elapsed classes retain their instructor. A future booking follows the enrollment.
+    const trainerId = row.startsAt < at ? row.trainerId : e.trainerId;
+    const clash =
+      trainerId !== row.trainerId && !unavailable && (await conflictingClass(tx, row, trainerId));
     await updateClass(
       tx,
       row,
       unavailable
         ? { status: "cancelled", cancelCause: "holiday", reason: "School closed" }
-        : { status: "scheduled" },
+        : { trainerId, status: clash ? "needs_attention" : "scheduled" },
       who,
     );
   }
