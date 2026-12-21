@@ -26,6 +26,11 @@ vi.mock("expo-router", () => ({
   Slot: () => "Allowed",
   Redirect: () => "Redirected",
 }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("../api/hooks/trainer", () => ({
+  useAttention: () => ({ data: [] }),
+  useToday: () => ({ data: [], first: { day: "2027-01-04" } }),
+}));
 vi.mock("./context", () => ({
   useAuth: () => ({
     sessions: { platform: fixtures.platform },
@@ -83,6 +88,9 @@ it("routes each role and preserves the read-only Save error", async () => {
     await click("Reload school");
     expect(container.textContent).toContain("Test Motor School");
     expect(container.querySelector("input")).toBeNull();
+    fixtures.role = "trainer";
+    await act(async () => root.render(createElement(RoleGuard, { requiredRole: "owner" })));
+    expect(container.textContent).toBe("Redirected");
     await act(async () => root.render(createElement(Today)));
     expect(container.textContent).toContain("Today");
     expect(container.textContent).not.toMatch(/fee|payment|balance/i);

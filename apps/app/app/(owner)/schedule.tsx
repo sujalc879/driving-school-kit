@@ -11,11 +11,11 @@ export default function Schedule() {
   const { data } = useSettings();
   return (
     <OwnerPage title="Schedule" wide>
-      {data && <Calendar today={data.today} />}
+      {data && <Calendar today={data.today} readOnly={data.readOnly} />}
     </OwnerPage>
   );
 }
-function Calendar({ today }: { today: string }) {
+function Calendar({ today, readOnly }: { today: string; readOnly: boolean }) {
   const router = useRouter(),
     params = useLocalSearchParams<{ trainerId?: string; date?: string }>();
   const wide = useWindowDimensions().width >= 950;
@@ -78,8 +78,7 @@ function Calendar({ today }: { today: string }) {
                 <Text style={ui.muted}>No classes</Text>
               )}
               {sessions?.map((s) => (
-                <Pressable
-                  accessibilityRole="button"
+                <View
                   key={s.id}
                   style={[
                     styles.card,
@@ -90,19 +89,47 @@ function Calendar({ today }: { today: string }) {
                       borderLeftColor: s.status === "needs_attention" ? "#a64416" : "#14624d",
                     },
                   ]}
-                  onPress={() =>
-                    router.push({ pathname: "/(owner)/students/[id]", params: { id: s.studentId } })
-                  }
                 >
-                  <Text style={styles.label}>
-                    {formatTime(s.startsAt)} – {formatTime(s.endsAt)}
-                  </Text>
-                  <Text style={styles.heading}>{s.studentName}</Text>
-                  <Text style={styles.text}>{s.trainerName}</Text>
-                  <Text style={s.status === "needs_attention" ? styles.error : ui.muted}>
-                    {s.status === "needs_attention" ? "Needs attention" : s.status}
-                  </Text>
-                </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    style={{ minHeight: 48, gap: 6 }}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(owner)/students/[id]",
+                        params: { id: s.studentId },
+                      })
+                    }
+                  >
+                    <Text style={styles.label}>
+                      {formatTime(s.startsAt)} – {formatTime(s.endsAt)}
+                    </Text>
+                    <Text style={styles.heading}>{s.studentName}</Text>
+                    <Text style={styles.text}>{s.trainerName}</Text>
+                    <Text style={s.status === "needs_attention" ? styles.error : ui.muted}>
+                      {s.status === "needs_attention" ? "Needs attention" : s.status}
+                    </Text>
+                  </Pressable>
+                  {s.status === "scheduled" && day >= today && (
+                    <Button
+                      label="Reschedule"
+                      secondary
+                      disabled={readOnly}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/(owner)/class-change/[sessionId]",
+                          params: { sessionId: s.id, enrollmentId: s.enrollmentId },
+                        })
+                      }
+                    />
+                  )}
+                  {s.status === "needs_attention" && (
+                    <Button
+                      secondary
+                      label="Resolve"
+                      onPress={() => router.push("/(owner)/home")}
+                    />
+                  )}
+                </View>
               ))}
             </View>
           );

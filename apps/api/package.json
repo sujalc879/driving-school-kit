@@ -21,6 +21,7 @@
     "jose": "^6",
     "otpauth": "^9",
     "zod": "^4.1.0",
-    "@ds/integrations": "workspace:*"
+    "@ds/integrations": "workspace:*",
+    "bullmq": "^6.7.13"
   }
 }

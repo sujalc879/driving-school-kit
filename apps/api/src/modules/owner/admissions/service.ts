@@ -1,5 +1,6 @@
 import { DatabaseError, generateSessions, type Tx } from "@ds/db";
 import { type Admission, admittedSchema } from "@ds/shared/contract";
+import { enqueuePush } from "../../../plugins/after-commit.js";
 import { type Actor, audit, invalid } from "../common.js";
 import { availability } from "../schedule/service.js";
 import { studentData } from "../students/service.js";
@@ -56,11 +57,12 @@ export async function admit(tx: Tx, input: Admission, who: Actor) {
     whatsappOptIn: data.whatsappOptIn,
     guardianConsent: !!data.guardianConsentAt,
   });
-  await audit(tx, who, "enrollment", enrollmentId, "create", undefined, {
+  const source = await audit(tx, who, "enrollment", enrollmentId, "create", undefined, {
     studentId,
     trainerId,
     courseId,
   });
   await generateSessions(tx, enrollmentId, "admission", actorId, at);
+  await enqueuePush(tx, source, trainerId, "new_student");
   return { created: true, ids: { studentId, enrollmentId } };
 }

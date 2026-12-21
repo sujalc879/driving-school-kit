@@ -2,6 +2,7 @@ import { reconcileCalendar, type Tx } from "@ds/db";
 import { istDate } from "@ds/shared";
 import type { Settings } from "@ds/shared/contract";
 import { isSchoolReadOnly } from "@ds/shared/schools";
+import { enqueuePush } from "../../../plugins/after-commit.js";
 import { type Actor, audit } from "../common.js";
 import { renameSchool } from "../school-profile/service.js";
 export async function settings(tx: Tx, at: Date) {
@@ -39,14 +40,16 @@ export async function update(tx: Tx, input: Edit, who: Actor) {
       where: { id: who.schoolId },
       data: { phoneE164: phone, address, receiptPrefix, workingDays },
     });
-    await audit(tx, who, "school", who.schoolId, "update", undefined, { fields });
+    const source = await audit(tx, who, "school", who.schoolId, "update", undefined, { fields });
+    if (
+      workingDays &&
+      previous &&
+      (previous.length !== workingDays.length || previous.some((d) => !workingDays.includes(d)))
+    ) {
+      const affected = await reconcileCalendar(tx, who.actorId, who.at);
+      await enqueuePush(tx, source, affected, "schedule_changed");
+    }
   }
-  if (
-    workingDays &&
-    previous &&
-    (previous.length !== workingDays.length || previous.some((d) => !workingDays.includes(d)))
-  )
-    await reconcileCalendar(tx, who.actorId, who.at);
   return settings(tx, who.at);
 }
 export async function logoKey(tx: Tx) {

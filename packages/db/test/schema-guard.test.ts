@@ -174,6 +174,11 @@ it("keeps linked tenant records in the same school", async () => {
   }
   const tenantLinks = rows.filter((row) => row.parent !== "schools");
   const expectedLinks = [
+    "enrollment_lessons:school_id, active_tick_id:audit_log",
+    "enrollment_slot_changes:school_id, changed_by:users",
+    "enrollment_slot_changes:school_id, enrollment_id:enrollments",
+    "push_events:school_id, recipient_id:users",
+    "push_events:school_id, source_id:audit_log",
     "auth_sessions:user_id:users",
     "auth_sessions:school_id, user_id:users",
     "device_tokens:school_id, user_id:users",

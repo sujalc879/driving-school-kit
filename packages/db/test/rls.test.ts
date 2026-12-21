@@ -28,6 +28,19 @@ async function seedRlsRows(schoolId: string) {
   await withSchool(schoolId, async (tx) => {
     const trainer = await tx.user.findFirstOrThrow({ where: { role: "trainer" } });
     const enrollment = await tx.enrollment.findFirstOrThrow({ where: { trainerId: trainer.id } });
+    await tx.enrollmentSlotChange.create({
+      data: {
+        schoolId,
+        enrollmentId: enrollment.id,
+        changedBy: trainer.id,
+        effectiveOn: sessionDate,
+        slotStart: enrollment.slotStart,
+      },
+    });
+    const source = await tx.auditLog.findFirstOrThrow();
+    await tx.pushEvent.create({
+      data: { schoolId, recipientId: trainer.id, sourceId: source.id, kind: "schedule_changed" },
+    });
     await tx.authSession.create({
       data: {
         schoolId,
@@ -105,6 +118,36 @@ afterAll(async () => {
     await resetTestDb();
   } finally {
     await disconnectDatabase();
+  }
+});
+
+it("loads checklist relations in one school transaction without pg's deprecated query queue", async () => {
+  const warnings: string[] = [];
+  const onWarning = (warning: Error) => {
+    if (warning.message.includes("Calling client.query() when the client is already executing"))
+      warnings.push(warning.message);
+  };
+  process.on("warning", onWarning);
+  try {
+    // Prisma starts sibling relation reads together on the transaction's connection.
+    for (const schoolId of [schoolA, schoolB]) {
+      const scope = { select: { schoolId: true } };
+      const row = await withSchool(schoolId, (tx) =>
+        tx.enrollment.findFirstOrThrow({
+          where: { sessions: { some: {} } },
+          select: { student: scope, trainer: scope, sessions: scope, slotChanges: scope },
+        }),
+      );
+      expect(row).toEqual({
+        student: { schoolId },
+        trainer: { schoolId },
+        sessions: [{ schoolId }],
+        slotChanges: [{ schoolId }],
+      });
+    }
+    expect(warnings).toEqual([]);
+  } finally {
+    process.off("warning", onWarning);
   }
 });
 

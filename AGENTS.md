@@ -49,6 +49,12 @@ pnpm --filter @ds/api test -- src/modules/payments   # one package / one folder
 
 If a command above doesn't exist yet, you are probably in milestone M0: create it.
 
+## Android testing
+
+Use [DrivingSchoolTest](docs/ANDROID.md) for all Android work. Start it automatically with `scripts/android-emulator.sh run` in a long-lived session and use `scripts/android-emulator.sh open` for Expo Go. Keep web checks separate. The helper pins ADB to `-s emulator-5580` and checks the AVD name before device actions. Route every Android command through it. Never enumerate devices, use untargeted ADB, select USB, change other forwards, kill the ADB server or use Expo's automatic Android launcher.
+
+A personal phone may be attached. Leave it completely alone, including its screen, apps and USB forwards. Ask for fresh explicit permission before any physical device access, only for necessary final acceptance. This supersedes historical phone instructions in older plans. Use disposable data, fake integrations and private screenshots without credentials.
+
 ## ExecPlans
 
 For any milestone, any feature touching more than one package, and any significant refactor, write an ExecPlan first. It goes in `docs/plans/<milestone>-<slug>.md` and follows `docs/PLANS.md` to the letter. Show the plan and wait for approval unless the user said to proceed. While implementing, keep the plan's Progress, Decision Log and Surprises sections current.

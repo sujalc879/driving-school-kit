@@ -10,6 +10,7 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, Text, View } from "react-native";
+import { useClassActions } from "../../../src/api/hooks/class-actions";
 import { useOwner, useRows, useSettings, useWrite } from "../../../src/api/hooks/owner";
 import { StudentForm } from "../../../src/owner/student-form";
 import { Choices, More, OwnerPage, State, ui } from "../../../src/owner/ui";
@@ -130,6 +131,9 @@ function Enrollment({ enrollment: e }: { enrollment: StudentDetail["enrollments"
   const [expanded, setExpanded] = useState(false),
     [changing, setChanging] = useState(false),
     [selected, setSelected] = useState("");
+  const { data } = useSettings();
+  const classes = useClassActions();
+  const [summary, setSummary] = useState("");
   const trainers = useRows("trainers", trainersSchema, changing);
   return (
     <View style={styles.card}>
@@ -165,6 +169,38 @@ function Enrollment({ enrollment: e }: { enrollment: StudentDetail["enrollments"
           <Button secondary label="Reassign trainer" onPress={() => setChanging(!changing)} />
         )}
       </View>
+      {e.status === "active" && (
+        <>
+          <Button
+            secondary
+            disabled={classes.blocked || data?.readOnly}
+            label="Regenerate"
+            onPress={() =>
+              classes.run(async () => {
+                setSummary("");
+                const result = await classes.regenerate(e.id);
+                setSummary(
+                  `${result.scheduled} new classes · ${result.needsAttention} new clashes`,
+                );
+              })
+            }
+          />
+          {!!summary && <Text style={styles.text}>{summary}</Text>}
+          <Notice message={classes.error} />
+        </>
+      )}
+      {expanded && e.status !== "cancelled" && (
+        <Button
+          secondary
+          label="Open lesson checklist"
+          onPress={() =>
+            router.push({
+              pathname: "/(owner)/lessons/[enrollmentId]",
+              params: { enrollmentId: e.id },
+            })
+          }
+        />
+      )}
       {changing && (
         <>
           <State query={trainers} />

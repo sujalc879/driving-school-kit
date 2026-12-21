@@ -45,8 +45,8 @@ These run outside your control and can block launch. Start them **before** writi
 3. **Git**, and a code editor (VS Code, or another).
 4. **Codex**: install the Codex app or CLI (CLI: `npm i -g @openai/codex`) and sign in with your ChatGPT account. Use Codex **locally** for this project, because the milestones need Docker (Postgres). Codex cloud is useful later for small, isolated tasks and for PR reviews (see Appendix A).
 5. **Expo plugin for Codex** (official): `codex plugin add expo@openai-curated`. It gives Codex Expo's own skills and documentation.
-6. A **real Android phone** with the Expo Go app or a development build. An iPhone too, if you are releasing on iOS.
-7. Optional: Android Studio (emulator), Xcode (iOS simulator, Mac only).
+6. Use [DrivingSchoolTest](ANDROID.md) with Expo Go for routine Android testing. Keep web testing separate. Wherever this guide mentions a phone, use the emulator first. Reserve physical devices for necessary final acceptance with fresh explicit permission. Never inspect a connected personal phone automatically.
+7. Android Studio is optional on the configured Mac. Xcode provides the iOS simulator.
 
 ---
 
@@ -214,7 +214,7 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 **Read:** Flows D, E, F, G; Screens → Trainer; `apps/worker/AGENTS.md`.
 
 **You check**
-- On your phone as Suresh: Today shows Ravi at 7:00 AM. Tick lesson 1, then Undo, and it's unticked. Tick again.
+- Sign in as Suresh on DrivingSchoolTest. Today shows Ravi at 7:00 AM. Tick lesson 1, then Undo, and it's unticked. Tick again.
 - Set `CLOCK_OVERRIDE` to tomorrow and restart: Today shows Ravi again. Mark him Absent: he is still on "Lesson 1 of 25".
 - Move tomorrow's class to 5:00 PM: the owner's Schedule shows it moved, and the confirmation said no message is sent.
 - Set Ravi's course to 3 lessons in the seed, tick all 3, then Undo the last: the enrollment is active again and the sessions are back.

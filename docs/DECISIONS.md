@@ -186,6 +186,28 @@ The open form freezes an uncertain submission until the API returns a definite o
 
 Consent belongs to the contact that received it. A phone change clears the WhatsApp identifier and requires fresh confirmation to keep permission. A changed guardian needs separate confirmation for a minor. Profile edits preserve existing opt-outs.
 
+## ADR-024 · Dated class times and reversible lesson ticks
+
+**Status** Accepted · 2026-12-21
+
+Keep the enrollment base time and audit each effective date so calendar regeneration preserves history and agreed moves. Use an actor-bound UUID audit receipt for replay and undo. Snapshot completion cancellations to restore exact classes, even after two lessons in one class. Owners explicitly override on the checklist with the same deadline. Regenerate synchronously for edits and nightly by enrollment. Persist fake push events alongside changes and isolate M4 message rows from future delivery.
+
+## ADR-025 · Detect stale daily edits and reconcile exhausted push jobs
+
+**Status** Accepted · 2026-12-22
+
+The selected class can predate an edited slot. For a daily change the client must include the effective time returned by availability as `expectedSlot`. Compare it inside the school write lock after checking for a valid replay. Missing input fails validation. A changed time requires a refresh. Both callers ship in M4.
+
+A retained failed BullMQ job prevents reusing its ID. During recovery, verify the job name and scoped IDs outside the database transaction and mark only the unchanged pending or stale claim failed. Keep the failed job available for inspection. A live attempt or a concurrent claim takes precedence.
+
+## ADR-026 · Pipeline Prisma relation reads on the transaction connection
+
+**Status** Accepted · 2026-12-22
+
+Prisma 7.10.1 can submit several independent relation reads together even for a single awaited checklist query. This triggers the [Prisma adapter issue](https://github.com/prisma/orm/issues/30925) on a connection using the legacy pg queue. Enable [node-postgres pipelining](https://node-postgres.com/features/pipelining) in the shared PrismaPg configuration. Require the tested pg and @types/pg versions from 8.23.1 within major 8. Both versions were already locked.
+
+PostgreSQL still executes statements in order on one connection. Continue awaiting tenant setup, locks and dependent operations individually. Keep the real two-school relation test and recheck pipelining, rollback and isolation before changing driver major versions.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

@@ -1,4 +1,5 @@
 export { findUserForLogin } from "./auth.js";
+export { calendar, closed, effectiveSlot, overlaps } from "./calendar.js";
 export { disconnectDatabase, type Tx, withPlatform, withSchool } from "./client.js";
 export { DatabaseError, isClientRequestConflict, mapDatabaseError } from "./errors.js";
 export { commitments, freeSlots, type SlotQuery } from "./free-slots.js";
@@ -25,4 +26,5 @@ export type {
 export { createDatabaseHealthProbe } from "./health.ts";
 export { takeReceiptNumber } from "./receipt-counter.js";
 export { type GenerationResult, generateSessions, reconcileCalendar } from "./schedule.js";
+export { changeSession, rescheduleSlots, trimBookings, updateClass } from "./session-changes.js";
 export { studentList } from "./student-list.js";

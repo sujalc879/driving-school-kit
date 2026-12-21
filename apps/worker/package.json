@@ -6,12 +6,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts",
+    "test": "dotenv -e ../../.env -- vitest run --no-file-parallelism --config ../../vitest.config.ts",
     "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
     "bullmq": "^6.7.13",
     "ioredis": "^5.8.0",
-    "zod": "^4.1.0"
+    "zod": "^4.1.0",
+    "@ds/db": "workspace:*",
+    "@ds/shared": "workspace:*",
+    "@ds/integrations": "workspace:*"
   }
 }

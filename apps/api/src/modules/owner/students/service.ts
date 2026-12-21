@@ -1,6 +1,7 @@
-import { type Student, studentList, type Tx } from "@ds/db";
+import { effectiveSlot, type Student, studentList, type Tx } from "@ds/db";
 import { dateOnly, istDate } from "@ds/shared";
 import type { StudentDetail, StudentEdit, StudentInput } from "@ds/shared/contract";
+import { today } from "@ds/shared/time";
 import { type Actor, audit, invalid, missing, page } from "../common.js";
 import { studentAt, type studentListQuerySchema } from "./schema.js";
 
@@ -47,6 +48,7 @@ export async function detail(tx: Tx, id: string): Promise<StudentDetail> {
     where: { studentId: id },
     orderBy: { createdAt: "desc" },
     include: {
+      slotChanges: true,
       lessons: { orderBy: { seq: "asc" }, select: { seq: true, title: true, completedAt: true } },
     },
   });
@@ -70,7 +72,7 @@ export async function detail(tx: Tx, id: string): Promise<StudentDetail> {
     trainerName: trainers.find((t) => t.id === e.trainerId)?.name ?? missing(),
     status: e.status,
     startDate: dateOnly(e.startDate),
-    slotStart: e.slotStart.toISOString().slice(11, 16),
+    slotStart: effectiveSlot(e.slotStart, e.slotChanges, today()),
     slotMinutes: e.slotMinutes,
     feePaise: e.feePaise,
     discountPaise: e.discountPaise,

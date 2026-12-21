@@ -17,4 +17,6 @@ export const tenantTables = [
   "receipt_files",
   "messages",
   "audit_log",
+  "enrollment_slot_changes",
+  "push_events",
 ] as const;

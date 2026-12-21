@@ -1,7 +1,14 @@
+import { disconnectDatabase } from "@ds/db";
 import { startHeartbeat } from "./heartbeat.js";
+import { startSchedule } from "./schedule.js";
 
 async function main() {
   const { queue, worker } = await startHeartbeat();
+  const closeSchedule = await startSchedule().catch(async (error) => {
+    await worker.close();
+    await queue.close();
+    throw error;
+  });
 
   async function shutdown() {
     // Redis can disappear while BullMQ is acknowledging the last job.
@@ -10,7 +17,8 @@ async function main() {
       process.exit(1);
     }, 10_000).unref();
     try {
-      await Promise.all([worker.close(), queue.close()]);
+      await Promise.all([worker.close(), queue.close(), closeSchedule()]);
+      await disconnectDatabase();
       clearTimeout(deadline);
     } catch {
       console.error("Could not close the heartbeat worker");

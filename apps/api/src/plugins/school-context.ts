@@ -4,6 +4,7 @@ import { FORBIDDEN, SCHOOL_READ_ONLY } from "@ds/shared/errors";
 import { isSchoolReadOnly } from "@ds/shared/schools";
 import { now } from "@ds/shared/time";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { afterCommit, collectPushes, publisher } from "./after-commit.js";
 import { AppError } from "./errors.js";
 
 declare module "fastify" {
@@ -43,12 +44,18 @@ async function requireWritable(tx: Tx, id: string, lock: boolean) {
 }
 
 export function installSchoolContext(app: FastifyInstance) {
+  const publish = publisher(app);
   app.decorateRequest("withSchool", function <T>(this: FastifyRequest, fn: (tx: Tx) => Promise<T>) {
     const id = schoolId(this.session);
-    return withSchool(id, async (tx) => {
-      if (isSchoolWrite(this)) await requireWritable(tx, id, true);
-      return fn(tx);
-    });
+    if (!isSchoolWrite(this)) return withSchool(id, fn);
+    return afterCommit(
+      () =>
+        withSchool(id, async (tx) => {
+          await requireWritable(tx, id, true);
+          return collectPushes(tx, fn);
+        }),
+      publish,
+    );
   });
   app.addHook("preHandler", async (request) => {
     if (isSchoolWrite(request)) {

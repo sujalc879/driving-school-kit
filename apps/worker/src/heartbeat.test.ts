@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
+import { registerSchedule } from "./schedule.js";
 
 it("processes a heartbeat and registers its scheduler once", async () => {
   const { queue, worker } = await startHeartbeat(`heartbeat-test-${randomUUID()}`, 200);
@@ -10,6 +11,9 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await expect.poll(() => queue.getCompletedCount(), { timeout: 5_000 }).toBeGreaterThan(0);
     const [job] = await queue.getCompleted(0, 0);
     expect(job).toMatchObject({ name: "heartbeat", data: {} });
+    await registerSchedule(queue);
+    await registerSchedule(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(2);
   } finally {
     try {
       await worker.close();

@@ -24,7 +24,12 @@ function clientFor(role: ConnectionRole): PrismaClient {
   const connectionString = process.env[variable];
   if (!connectionString) throw new Error(`${variable} is required`);
 
-  const adapter = new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 });
+  const adapter = new PrismaPg({
+    connectionString,
+    connectionTimeoutMillis: 5_000,
+    // Prisma can submit sibling relation reads together on one transaction connection.
+    pipeline: true,
+  });
   const client = new PrismaClient({ adapter });
   clients[role] = client;
   return client;

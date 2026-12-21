@@ -15,7 +15,7 @@ This file is the **source of truth** for what the product does. `docs/DECISIONS.
 | 5 | v1 review gaps fixed: `school_id` on every tenant table; a voided receipt is kept as a new file, never an overwrite; undo of the last lesson; capped session generation with clash handling; school holidays; ticking a lesson with no session that day. | Correctness. See ADR-014 to ADR-016. |
 | 6 | Students under 18 need guardian details and guardian consent. | India's DPDP Rules require verifiable parental consent from May 2027, and some learners are 16–17. |
 | 7 | Create actions (admission, payment) carry a `client_request_id`, so a retry on a weak mobile network can't create duplicates. | Reliability on Indian mobile networks. |
-| 8 | Login sessions, push tokens, WhatsApp connection and per-school template status get their own tables (18 tables in total). The inbox table is removed for phase 1. | Needed by the new features. |
+| 8 | Login sessions, push tokens, WhatsApp connection and per-school template status get their own tables (20 tables in total). The inbox table is removed for phase 1. | Needed by the new features. |
 
 ## Summary and decisions
 
@@ -88,7 +88,7 @@ flowchart LR
 
 ## Data model (PostgreSQL)
 
-There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
+There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
@@ -102,7 +102,9 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | course_lessons | school_id, course_id, seq, title | New courses start with the 25 default lessons. |
 | students | school_id, name, phone_e164, wa_user_id, dob (required), whatsapp_opt_in, opt_in_at, opted_out_at, guardian_name, guardian_phone_e164, guardian_consent_at, address, extra jsonb, archived_at | Unique (school_id, phone_e164). `wa_user_id` holds WhatsApp's business-scoped user ID (BSUID). Under 18: guardian fields and `guardian_consent_at` are required before any template is sent. |
 | enrollments | school_id, student_id, course_id, trainer_id, fee_paise, discount_paise, lessons_total, slot_start time, slot_minutes, start_date, status (active / completed / cancelled), client_request_id | Fee and lessons are *copied* from the course. Unique (school_id, client_request_id). |
-| enrollment_lessons | school_id, enrollment_id, seq, title, completed_at, completed_by, session_id (nullable) | The student's own checklist. |
+| enrollment_lessons | school_id, enrollment_id, seq, title, completed_at, completed_by, active_tick_id, session_id (nullable) | The student's own checklist. |
+| enrollment_slot_changes | school_id, enrollment_id, effective_on, slot_start, changed_by | Latest applicable time replaces the base slot until the next change. |
+| push_events | school_id, source_id, recipient_id, kind, status, claimed_at, recorded_at | Transactional fake push outbox, unique per audit event, recipient and kind. |
 | class_sessions | school_id, enrollment_id, trainer_id, generated_for date (nullable), starts_at, ends_at, status (scheduled / completed / absent / cancelled / needs_attention), moved_from, reason, cancel_cause (manual / trainer_unavailable / course_completed / holiday), changed_by | Unique (enrollment_id, generated_for) where generated_for is not null, which makes generation idempotent. Moving a session keeps `generated_for`. |
 | school_holidays | school_id, date, reason | Unique (school_id, date). Generation skips these dates. |
 | payments | school_id, enrollment_id, amount_paise, mode (cash / upi), upi_ref, paid_on date, note, recorded_by, receipt_no, status (valid / void), void_reason, voided_at, client_request_id | Never updated except to void. Unique (school_id, receipt_no) and (school_id, client_request_id). Index (school_id, paid_on). |
@@ -113,6 +115,7 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 
 ### Rules the schema enforces
 
+- **Transaction connections.** The Prisma PostgreSQL adapter uses pg pipelining for independent relation reads issued together on one connection (ADR-026). Await tenant setup before any tenant queries and await dependent reads and writes in order.
 - **Tenant isolation.** The API connects as `app_user`. Every request that touches tenant data runs inside `withSchool(schoolId, tx => …)`. This opens a Prisma interactive transaction and runs `select set_config('app.school_id', $1, true)`. Each tenant table has the following (hand-written SQL in its Prisma migration):
 
   ```sql
@@ -152,7 +155,7 @@ There are 18 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 
 - **Deleting a student with payments archives them** (`archived_at`). Even a voided payment counts as history. Archive cancels active enrollments and upcoming classes and retains payment and receipt records. The owner confirms permanent deletion for a student without payments. Capture enrollment and class deletion audits before the cascade.
 - **Idempotency.**
-  - `messages.idempotency_key` is unique, e.g. `lesson:<enrollment_lesson_id>`, `receipt:<payment_id>` or `course_completed:<enrollment_id>`.
+  - `messages.idempotency_key` is unique, e.g. `lesson:<tickId>`, `receipt:<payment_id>` or `course_completed:<tickId>`.
   - `client_request_id` (a UUID the app creates once per form submission) is unique per school on enrollments and payments. A repeated request returns the original result.
 
 ## Key flows
@@ -213,11 +216,13 @@ Owner availability uses 15-minute start increments for classes that end by local
 
 ### E. Lesson tick
 
+The trainer or an owner using the explicit checklist override can undo only their own tick before its 60-second deadline. Confirm additional lessons in one class or on the same unscheduled day. Preserve one-off moves across daily time changes. Owners can regenerate from student details and move or cancel clashes from Home. M4 queues or skips classroom messages under m4_tick for inspection only. Future dispatchers must exclude these rows and historical fake push events.
+
 1. The trainer taps a student in Today. The checklist opens with the next unticked lesson highlighted.
 2. **Tick.** The API sets `completed_at` and `completed_by`. If the student has a session today, it is marked completed and linked through `session_id`. If not, the lesson is still recorded with `session_id = null` (an extra class).
    - The `lesson_completed` message row is created with `send_after = now + 60 s`.
    - An **Undo** bar shows for 60 seconds.
-3. **Undo** within 60 s clears the tick, puts the session back to `scheduled`, and marks the message `skipped` (`skip_reason = undone`).
+3. **Undo** within 60 s clears the tick, returns the session to `scheduled` when its final linked tick is removed, and marks the message `skipped` (`skip_reason = undone`).
 4. Ticking a second lesson in the same class asks for confirmation. Lessons can be ticked out of order.
 5. **Last lesson.**
    - The enrollment is marked completed.
@@ -235,7 +240,7 @@ The trainer taps **Absent**. The session becomes `absent`, and the lesson count 
 2. **Record.** The trainer picks one of three options:
    - **Move this class:** pick a new date and time from the free slots. `moved_from` keeps the old time.
    - **Cancel this class:** pick a reason. This sets `cancel_cause = trainer_unavailable` or `manual`.
-   - **Change daily time:** pick a new slot and the date it starts. All future `scheduled` sessions from that date are regenerated.
+   - **Change daily time:** pick a new slot and the date it starts. The app sends the current daily time for that date as `expectedSlot`. The API rejects a stale choice. Regenerate automatic bookings from that date until the next dated change, preserving agreed moves.
 3. The change is saved with `changed_by` and an audit row. **No WhatsApp message is sent.** The confirmation says: "No message will be sent. Make sure you've told the student."
 4. The owner can do the same for any trainer. When the owner changes a trainer's class, that trainer gets a push.
 
@@ -336,7 +341,7 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 
 ### Owner (app + web)
 
-Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. Class actions, checklist overrides, nightly generation and fake notification events follow in M4.
+Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events.
 
 1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
 2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.

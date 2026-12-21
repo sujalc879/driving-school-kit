@@ -41,6 +41,7 @@ async function reserve(
   cal: Calendar,
   mode: Mode,
   who: Context,
+  affected?: Set<string>,
 ): Promise<GenerationResult> {
   const { at, actorId } = who;
   const result = { scheduled: 0, needsAttention: 0 };
@@ -93,6 +94,7 @@ async function reserve(
       }
       if (row) {
         const restored = await tx.classSession.update({ where: { id: row.id }, data });
+        affected?.add(restored.trainerId);
         logs.push(event(restored, who, "update", row));
       } else if (day) {
         const created = {
@@ -105,6 +107,7 @@ async function reserve(
           createdAt: at,
         };
         inserts.push(created);
+        affected?.add(created.trainerId);
         logs.push(event(created, who, "create"));
       }
     }
@@ -129,7 +132,7 @@ export async function generateSessions(
   return reserve(tx, [book], await calendar(tx), mode, { actorId, at });
 }
 // Release all obsolete bookings before any enrollment competes for a newly opened date.
-export async function reconcileCalendar(tx: Tx, actorId: string, at: Date): Promise<void> {
+export async function reconcileCalendar(tx: Tx, actorId: string, at: Date): Promise<string[]> {
   await lock(tx);
   const cal = await calendar(tx);
   const books = await tx.enrollment.findMany({
@@ -139,7 +142,9 @@ export async function reconcileCalendar(tx: Tx, actorId: string, at: Date): Prom
   });
   const logs: ReturnType<typeof event>[] = [];
   const groups = new Map<string, string[]>();
+  const affected = new Set<string>();
   function cancel(row: ClassSession, reason: string) {
+    affected.add(row.trainerId);
     const ids = groups.get(reason) ?? [];
     ids.push(row.id);
     groups.set(reason, ids);
@@ -187,5 +192,6 @@ export async function reconcileCalendar(tx: Tx, actorId: string, at: Date): Prom
       data: { status: "cancelled", cancelCause: "holiday", reason, changedBy: actorId },
     });
   if (logs.length) await tx.auditLog.createMany({ data: logs });
-  await reserve(tx, books, cal, "regenerate", { actorId, at });
+  await reserve(tx, books, cal, "regenerate", { actorId, at }, affected);
+  return [...affected];
 }

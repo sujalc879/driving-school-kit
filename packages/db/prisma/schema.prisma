@@ -136,16 +136,18 @@ enum MessageStatus {
 }
 
 model School {
-  id            String     @id @default(uuid()) @db.Uuid
+  slotChanges   EnrollmentSlotChange[]
+  pushEvents    PushEvent[]
+  id            String                 @id @default(uuid()) @db.Uuid
   name          String
   address       String?
-  phoneE164     String?    @map("phone_e164")
-  logoKey       String?    @map("logo_key")
-  receiptPrefix String     @map("receipt_prefix")
-  workingDays   Int[]      @default([1, 2, 3, 4, 5, 6]) @map("working_days") @db.SmallInt
-  planStatus    PlanStatus @default(trial) @map("plan_status")
-  planExpiresAt DateTime?  @map("plan_expires_at") @db.Timestamptz(6)
-  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  phoneE164     String?                @map("phone_e164")
+  logoKey       String?                @map("logo_key")
+  receiptPrefix String                 @map("receipt_prefix")
+  workingDays   Int[]                  @default([1, 2, 3, 4, 5, 6]) @map("working_days") @db.SmallInt
+  planStatus    PlanStatus             @default(trial) @map("plan_status")
+  planExpiresAt DateTime?              @map("plan_expires_at") @db.Timestamptz(6)
+  createdAt     DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
 
   users             User[]
   authSessions      AuthSession[]
@@ -170,18 +172,20 @@ model School {
 }
 
 model User {
-  id                 String   @id @default(uuid()) @db.Uuid
-  schoolId           String?  @map("school_id") @db.Uuid
+  slotChanges        EnrollmentSlotChange[]
+  pushEvents         PushEvent[]
+  id                 String                 @id @default(uuid()) @db.Uuid
+  schoolId           String?                @map("school_id") @db.Uuid
   role               UserRole
   name               String
-  phoneE164          String?  @unique @map("phone_e164")
-  email              String?  @unique
-  passwordHash       String   @map("password_hash")
-  isActive           Boolean  @default(true) @map("is_active")
-  mustChangePassword Boolean  @default(false) @map("must_change_password")
-  totpSecretEnc      String?  @map("totp_secret_enc")
-  totpLastStep       BigInt?  @map("totp_last_step")
-  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  phoneE164          String?                @unique @map("phone_e164")
+  email              String?                @unique
+  passwordHash       String                 @map("password_hash")
+  isActive           Boolean                @default(true) @map("is_active")
+  mustChangePassword Boolean                @default(false) @map("must_change_password")
+  totpSecretEnc      String?                @map("totp_secret_enc")
+  totpLastStep       BigInt?                @map("totp_last_step")
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
 
   school             School?            @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   authSessions       AuthSession[]      @relation("AuthSessionUser")
@@ -209,9 +213,9 @@ model AuthSession {
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
   revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
 
-  school     School? @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  user       User    @relation("AuthSessionUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  scopedUser User?   @relation("ScopedAuthSessionUser", fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade, onUpdate: Restrict)
+  school       School?       @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user         User          @relation("AuthSessionUser", fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  scopedUser   User?         @relation("ScopedAuthSessionUser", fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade, onUpdate: Restrict)
   deviceTokens DeviceToken[]
 
   @@unique([schoolId, id])
@@ -232,8 +236,8 @@ model DeviceToken {
   lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  user   User   @relation(fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade)
+  school  School       @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  user    User         @relation(fields: [schoolId, userId], references: [schoolId, id], onDelete: Cascade)
   session AuthSession? @relation(fields: [schoolId, userId, sessionId], references: [schoolId, userId, id], onDelete: Cascade, onUpdate: Restrict)
 
   @@unique([schoolId, id])
@@ -347,20 +351,21 @@ model Student {
 }
 
 model Enrollment {
-  id              String           @id @default(uuid()) @db.Uuid
-  schoolId        String           @map("school_id") @db.Uuid
-  studentId       String           @map("student_id") @db.Uuid
-  courseId        String           @map("course_id") @db.Uuid
-  trainerId       String           @map("trainer_id") @db.Uuid
-  feePaise        Int              @map("fee_paise")
-  discountPaise   Int              @default(0) @map("discount_paise")
-  lessonsTotal    Int              @map("lessons_total")
-  slotStart       DateTime         @map("slot_start") @db.Time(0)
-  slotMinutes     Int              @map("slot_minutes")
-  startDate       DateTime         @map("start_date") @db.Date
-  status          EnrollmentStatus @default(active)
-  clientRequestId String           @map("client_request_id") @db.Uuid
-  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  slotChanges     EnrollmentSlotChange[]
+  id              String                 @id @default(uuid()) @db.Uuid
+  schoolId        String                 @map("school_id") @db.Uuid
+  studentId       String                 @map("student_id") @db.Uuid
+  courseId        String                 @map("course_id") @db.Uuid
+  trainerId       String                 @map("trainer_id") @db.Uuid
+  feePaise        Int                    @map("fee_paise")
+  discountPaise   Int                    @default(0) @map("discount_paise")
+  lessonsTotal    Int                    @map("lessons_total")
+  slotStart       DateTime               @map("slot_start") @db.Time(0)
+  slotMinutes     Int                    @map("slot_minutes")
+  startDate       DateTime               @map("start_date") @db.Date
+  status          EnrollmentStatus       @default(active)
+  clientRequestId String                 @map("client_request_id") @db.Uuid
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
 
   school   School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
   student  Student            @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Cascade)
@@ -380,6 +385,8 @@ model Enrollment {
 }
 
 model EnrollmentLesson {
+  activeTickId String?   @map("active_tick_id") @db.Uuid
+  activeTick   AuditLog? @relation(fields: [schoolId, activeTickId], references: [schoolId, id], onDelete: Restrict)
   id           String    @id @default(uuid()) @db.Uuid
   schoolId     String    @map("school_id") @db.Uuid
   enrollmentId String    @map("enrollment_id") @db.Uuid
@@ -395,6 +402,7 @@ model EnrollmentLesson {
   completedUser User?         @relation(fields: [schoolId, completedBy], references: [schoolId, id], onDelete: Restrict)
   session       ClassSession? @relation(fields: [schoolId, enrollmentId, sessionId], references: [schoolId, enrollmentId, id], onDelete: NoAction)
 
+  @@unique([schoolId, activeTickId])
   @@unique([schoolId, id])
   @@unique([schoolId, enrollmentId, seq])
   @@index([schoolId, completedBy])
@@ -540,15 +548,17 @@ model Message {
 }
 
 model AuditLog {
-  id       String   @id @default(uuid()) @db.Uuid
-  schoolId String   @map("school_id") @db.Uuid
-  actorId  String?  @map("actor_id") @db.Uuid
-  action   String
-  entity   String
-  entityId String   @map("entity_id") @db.Uuid
-  before   Json?
-  after    Json?
-  at       DateTime @default(now()) @db.Timestamptz(6)
+  pushEvents PushEvent[]
+  tickLesson EnrollmentLesson?
+  id         String            @id @default(uuid()) @db.Uuid
+  schoolId   String            @map("school_id") @db.Uuid
+  actorId    String?           @map("actor_id") @db.Uuid
+  action     String
+  entity     String
+  entityId   String            @map("entity_id") @db.Uuid
+  before     Json?
+  after      Json?
+  at         DateTime          @default(now()) @db.Timestamptz(6)
 
   school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
 
@@ -556,4 +566,43 @@ model AuditLog {
   @@index([schoolId, at])
   @@index([schoolId, entity, entityId])
   @@map("audit_log")
+}
+
+model EnrollmentSlotChange {
+  id           String     @id @default(uuid()) @db.Uuid
+  schoolId     String     @map("school_id") @db.Uuid
+  school       School     @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  enrollmentId String     @map("enrollment_id") @db.Uuid
+  effectiveOn  DateTime   @map("effective_on") @db.Date
+  slotStart    DateTime   @map("slot_start") @db.Time(0)
+  changedBy    String     @map("changed_by") @db.Uuid
+  enrollment   Enrollment @relation(fields: [schoolId, enrollmentId], references: [schoolId, id], onDelete: Cascade)
+  actor        User       @relation(fields: [schoolId, changedBy], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, enrollmentId, effectiveOn])
+  @@unique([schoolId, id])
+  @@index([schoolId, changedBy])
+  @@map("enrollment_slot_changes")
+}
+
+model PushEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  schoolId    String    @map("school_id") @db.Uuid
+  school      School    @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  recipientId String    @map("recipient_id") @db.Uuid
+  sourceId    String    @map("source_id") @db.Uuid
+  kind        String
+  status      String    @default("pending")
+  claimedAt   DateTime? @map("claimed_at") @db.Timestamptz(6)
+  recordedAt  DateTime? @map("recorded_at") @db.Timestamptz(6)
+  recipient   User      @relation(fields: [schoolId, recipientId], references: [schoolId, id], onDelete: Restrict)
+  source      AuditLog  @relation(fields: [schoolId, sourceId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, sourceId, recipientId, kind])
+  @@unique([schoolId, id])
+  @@index([schoolId, recipientId])
+  @@index([schoolId, status, createdAt])
+  @@map("push_events")
 }
