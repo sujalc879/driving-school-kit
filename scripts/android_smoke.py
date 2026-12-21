@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from uuid import UUID
 
 HELPER = Path(__file__).with_name("android-emulator.sh")
 
@@ -88,23 +89,22 @@ def enter(name, value):
     time.sleep(0.3)
 
 
-def login(password, new_password=None):
-    enter("Email or Indian phone number", "9999980002")
-    enter("Password", password)
-    press("Sign in")
-    if new_password:
-        enter("New password (at least 12 characters)", new_password)
-        press("Save password")
-    check("Today")
-
-
 def initial_login(fixture):
-    match = re.search(r"Temporary trainer password ([0-9a-f-]{36})\s*$", fixture.read_text())
-    if not match:
+    # seed/m4.ts prints a fresh UUID on its final line. Validate before typing.
+    line = fixture.read_text().rstrip().rpartition("\n")[2]
+    label, _, value = line.rpartition(" ")
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        raise ValueError("Expected the private output of seed/m4.ts") from None
+    if label != "Temporary trainer password" or parsed.version != 4 or str(parsed) != value:
         raise ValueError("Expected the private output of seed/m4.ts")
-    password = secrets.token_hex(12)
-    login(match.group(1), password)
-    return password
+    enter("Email or Indian phone number", "9999980002")
+    enter("Password", value)
+    press("Sign in")
+    enter("New password (at least 12 characters)", secrets.token_hex(12))
+    press("Save password")
+    check("Today")
 
 
 def tick_next():
