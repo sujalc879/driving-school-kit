@@ -8,6 +8,7 @@ import { z } from "zod";
 import { registerAdminAuthRoutes } from "./modules/admin/auth/routes.js";
 import { adminSchoolsRoutes } from "./modules/admin/schools/routes.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
+import { classActionRoutes } from "./modules/class-actions/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { admissionsRoutes } from "./modules/owner/admissions/routes.js";
 import { coursesRoutes } from "./modules/owner/courses/routes.js";
@@ -17,6 +18,8 @@ import { ownerSchoolProfileRoutes } from "./modules/owner/school-profile/routes.
 import { settingsRoutes } from "./modules/owner/settings/routes.js";
 import { studentsRoutes } from "./modules/owner/students/routes.js";
 import { trainersRoutes } from "./modules/owner/trainers/routes.js";
+import { tickRoutes } from "./modules/ticks/routes.js";
+import { trainerRoutes } from "./modules/trainer/routes.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
@@ -63,6 +66,9 @@ export function buildApp() {
   app.register(studentsRoutes);
   app.register(holidaysRoutes);
   app.register(scheduleRoutes);
+  app.register(classActionRoutes);
+  app.register(tickRoutes);
+  app.register(trainerRoutes);
   app.register(trainersRoutes);
   app.register(coursesRoutes);
   app.register(settingsRoutes);

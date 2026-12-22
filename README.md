@@ -29,7 +29,7 @@ pnpm dev
 
 Open the web URL printed by Expo. Sign in as `admin@example.test` with the initial password printed by `pnpm db:seed`. On first sign-in, enter the setup key in a time-based authenticator and confirm its six-digit code. In **Schools**, create a school and owner with a temporary password. The owner signs in on web or native, changes the password and reaches Home. The seed also provides `owner1@example.test` and `owner2@example.test` with the initial demo password. The public health screen is at `/health`.
 
-For desktop web use `APP_URL=http://localhost:8081` and `EXPO_PUBLIC_API_URL=http://localhost:4000`. This keeps the browser and its secure refresh cookie on loopback. For a USB-connected Android running SDK 58-compatible Expo Go, run `adb reverse tcp:4000 tcp:4000`, then open the Expo project on the phone. For a Wi-Fi-only phone, use a separate Metro instance with the laptop LAN IP as the native API URL. Keep the desktop web API on localhost. The [M2 ExecPlan](docs/plans/M2-auth-roles-admin-schools.md) includes the commands and manual checks.
+For desktop web use `APP_URL=http://localhost:8081` and `EXPO_PUBLIC_API_URL=http://localhost:4000`. This keeps the browser and its secure refresh cookie on loopback. For Android use the [DrivingSchoolTest setup and smoke test](docs/ANDROID.md). The emulator has its own ADB target and can run alongside the web app. Leave personal phones and their USB mappings alone.
 
 For a local checkout from M1, ensure the ignored `.env` has a 32-byte base64 `DATA_ENCRYPTION_KEY` and at least 32 bytes each for `JWT_ACCESS_SECRET` and `REFRESH_TOKEN_PEPPER`. Generate independent values before first use with `openssl rand -base64 32`. Preserve any keys already in use. `pnpm build` compiles the workspace and exports the web app.
 
@@ -48,7 +48,13 @@ SELECT count(*) FROM students;
 
 Use the [M3 walkthrough](docs/plans/M3-school-setup.md#concrete-steps) for a disposable school database. Keep the existing development volume and secrets. Sign in with `owner1@example.test` and the initial password printed by the disposable seed. Use `owner2@example.test` to check isolation.
 
-Set the working week and logo in Settings. Add a course with the 25 default lessons and add a trainer. Open **Add student**, pick a free time and save. Check the schedule from the student's profile. Add a holiday on a class date and verify the replacement at the end of the window. Removing the holiday restores the original date. M3 records admissions without payments or messages. The [acceptance steps](docs/plans/M3-school-setup.md#validation-and-acceptance) include exact dates and the physical phone checks.
+Set the working week and logo in Settings. Add a course with the 25 default lessons and add a trainer. Open **Add student**, pick a free time and save. Check the schedule from the student's profile. Add a holiday on a class date and verify the replacement at the end of the window. Removing the holiday restores the original date. M3 records admissions without payments or messages. The [acceptance steps](docs/plans/M3-school-setup.md#validation-and-acceptance) include exact dates. Use the emulator for Android checks.
+
+## Try the trainer schedule
+
+Follow the [isolated M4 walkthrough](docs/plans/M4-trainer-schedule.md#validation-and-acceptance) with the [emulator and disposable services](docs/ANDROID.md). As Suresh, open Ravi’s 7 AM class, tick a lesson, then tap **Undo** within 60 seconds. Mark an absence the following morning and check that the count is unchanged. Agree on a new time in the fixture and check the owner’s Schedule. **Home** lists clashes that an owner can move or cancel.
+
+The worker fills the next seven working days at 12:30 AM IST. Classroom messages are stored for inspection and pushes use the fake driver. No external delivery is required.
 
 ## What's in this kit
 

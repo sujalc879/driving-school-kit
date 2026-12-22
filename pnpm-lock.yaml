@@ -50,6 +50,9 @@ importers:
       '@node-rs/argon2':
         specifier: ^2
         version: 2.2.2
+      bullmq:
+        specifier: ^6.7.13
+        version: 6.7.13(ioredis@5.11.1)(pg@8.23.1)
       fastify:
         specifier: ^5.6.0
         version: 5.12.8
@@ -141,6 +144,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@ds/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@ds/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
+      '@ds/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       bullmq:
         specifier: ^6.7.13
         version: 6.7.13(ioredis@5.11.1)(pg@8.23.1)
@@ -166,14 +178,14 @@ importers:
         specifier: ^17.0.0
         version: 17.4.2
       pg:
-        specifier: ^8.16.0
+        specifier: ^8.23.1
         version: 8.23.1
     devDependencies:
       '@node-rs/argon2':
         specifier: ^2.0.0
         version: 2.2.2
       '@types/pg':
-        specifier: ^8.15.0
+        specifier: ^8.23.1
         version: 8.23.1
       prisma:
         specifier: ^7.0.0

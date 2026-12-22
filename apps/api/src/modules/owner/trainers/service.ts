@@ -62,7 +62,17 @@ export async function changeAccess(tx: Tx, id: string, who: Actor, passwordHash?
     where: { id, role: "trainer", isActive: true },
     select,
   });
-  if (!passwordHash && user._count.enrollments)
+  if (
+    !passwordHash &&
+    (user._count.enrollments ||
+      (await tx.enrollmentLesson.count({
+        where: {
+          enrollment: { trainerId: id, status: "completed" },
+          activeTickId: { not: null },
+          completedAt: { gt: new Date(+who.at - 60000) },
+        },
+      })))
+  )
     throw new AppError(
       409,
       "TRAINER_HAS_ACTIVE_STUDENTS",

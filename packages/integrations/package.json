@@ -9,6 +9,7 @@
     "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts --passWithNoTests"
   },
   "exports": {
-    "./storage": "./src/storage/local.ts"
+    "./storage": "./src/storage/local.ts",
+    "./push": "./src/push/fake.ts"
   }
 }

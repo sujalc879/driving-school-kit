@@ -1,4 +1,5 @@
-import { commitments, DatabaseError, generateSessions, type Tx } from "@ds/db";
+import { commitments, DatabaseError, generateSessions, type Tx, updateClass } from "@ds/db";
+import { enqueuePush } from "../../../plugins/after-commit.js";
 import { type Actor, audit } from "../common.js";
 
 export async function reassign(tx: Tx, enrollmentId: string, trainerId: string, who: Actor) {
@@ -25,8 +26,24 @@ export async function reassign(tx: Tx, enrollmentId: string, trainerId: string, 
       throw new DatabaseError("SLOT_TAKEN");
   }
   for (const s of sessions) assertFree(s.startsAt, s.endsAt);
+  // Past classes retain their trainer. A stale clash would become impossible
+  // to resolve once the enrollment belongs to someone else.
+  const elapsed = await tx.classSession.findMany({
+    where: { enrollmentId, startsAt: { lt: who.at }, status: "needs_attention" },
+  });
+  for (const row of elapsed)
+    await updateClass(
+      tx,
+      row,
+      {
+        status: "cancelled",
+        cancelCause: "manual",
+        reason: "Unresolved clash before reassignment",
+      },
+      who,
+    );
   await tx.enrollment.update({ where: { id: enrollmentId }, data: { trainerId } });
-  await audit(
+  const source = await audit(
     tx,
     who,
     "enrollment",
@@ -60,6 +77,8 @@ export async function reassign(tx: Tx, enrollmentId: string, trainerId: string, 
     where: { enrollmentId, startsAt: { gte: who.at }, status: "scheduled" },
   });
   for (const s of current) assertFree(s.startsAt, s.endsAt);
+  await enqueuePush(tx, source, e.trainerId, "schedule_changed");
+  await enqueuePush(tx, source, trainerId, "new_student");
   return { enrollmentId, trainerId };
 }
 export async function remove(tx: Tx, id: string, who: Actor) {

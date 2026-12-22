@@ -1,5 +1,6 @@
 export * from "./admissions.ts";
 export * from "./auth.ts";
+export * from "./class-actions.ts";
 export { emptyQuerySchema } from "./common.ts";
 export * from "./courses.ts";
 export { notFoundResponseSchema, serviceUnavailableResponseSchema } from "./errors.ts";
@@ -9,4 +10,5 @@ export * from "./schedule.ts";
 export * from "./schools.ts";
 export * from "./settings.ts";
 export * from "./students.ts";
+export * from "./trainer.ts";
 export * from "./trainers.ts";

@@ -81,4 +81,6 @@ export const permissions = {
   manageSchools: ["admin"],
   manageSchoolProfile: ["owner"],
   manageSetup: ["owner"],
+  trainerSchedule: ["trainer"],
+  classActions: ["trainer", "owner"],
 } as const satisfies Record<string, readonly Role[]>;

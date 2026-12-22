@@ -64,11 +64,13 @@ export function Page({
   children,
   wide,
   before,
+  footer,
   renderList,
 }: PropsWithChildren<{
   title: string;
   wide?: boolean;
   before?: React.ReactNode;
+  footer?: React.ReactNode;
   renderList?: (header: React.ReactElement) => React.ReactNode;
 }>) {
   const header = (
@@ -93,6 +95,7 @@ export function Page({
             {header}
           </ScrollView>
         )}
+        {footer}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

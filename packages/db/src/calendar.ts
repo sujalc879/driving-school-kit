@@ -17,9 +17,22 @@ export function interval(day: string, slot: string, minutes: number) {
 export type Interval = ReturnType<typeof interval>;
 export const overlaps = (a: Interval, b: Interval) =>
   a.startsAt < b.endsAt && b.startsAt < a.endsAt;
-export type Book = Enrollment & { sessions: ClassSession[]; _count: { lessons: number } };
+type SlotChange = { effectiveOn: Date; slotStart: Date };
+export function effectiveSlot(base: Date, changes: readonly SlotChange[], day: string) {
+  let latest: SlotChange | undefined;
+  for (const c of changes)
+    if (dateOnly(c.effectiveOn) <= day && (!latest || latest.effectiveOn < c.effectiveOn))
+      latest = c;
+  return (latest?.slotStart ?? base).toISOString().slice(11, 16);
+}
+export type Book = Enrollment & {
+  slotChanges: SlotChange[];
+  sessions: ClassSession[];
+  _count: { lessons: number };
+};
 export const scheduleInclude = {
   sessions: true,
+  slotChanges: true,
   _count: { select: { lessons: { where: { completedAt: { not: null } } } } },
 };
 export function remainingBookings(e: Book, at: Date) {
@@ -35,7 +48,7 @@ export const reopenable = (s: ClassSession) =>
   s.status === "cancelled" && s.cancelCause === "holiday";
 export function candidates(e: Book, cal: Calendar, at: Date, project = false) {
   const today = istDate(at),
-    slot = e.slotStart.toISOString().slice(11, 16);
+    slot = effectiveSlot(e.slotStart, e.slotChanges, today);
   const earliest = istInstant(today, slot) < at ? addDays(today, 1) : today;
   const start = dateOnly(e.startDate);
   const remaining = e.lessonsTotal - e._count.lessons;
@@ -52,6 +65,8 @@ export function candidates(e: Book, cal: Calendar, at: Date, project = false) {
   return days.flatMap((day) => {
     const row = byDay.get(day);
     if (row && (row.movedFrom || (!pending(row) && !reopenable(row)))) return [];
-    return [{ day, row, ...interval(day, slot, e.slotMinutes) }];
+    return [
+      { day, row, ...interval(day, effectiveSlot(e.slotStart, e.slotChanges, day), e.slotMinutes) },
+    ];
   });
 }

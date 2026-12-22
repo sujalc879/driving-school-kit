@@ -25,7 +25,11 @@ export async function audit(
   before?: Snapshot,
   after?: Snapshot,
 ) {
-  await tx.auditLog.create({ data: { ...who, entity, entityId, action, before, after } });
+  const { id } = await tx.auditLog.create({
+    data: { ...who, entity, entityId, action, before, after },
+    select: { id: true },
+  });
+  return id;
 }
 export type PageQuery = { cursor?: string; limit: number };
 export function paging({ cursor, limit }: PageQuery) {

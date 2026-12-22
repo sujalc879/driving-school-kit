@@ -1,5 +1,6 @@
 import { reconcileCalendar, type SchoolHoliday, type Tx } from "@ds/db";
 import { dateOnly, istDate } from "@ds/shared";
+import { enqueuePush } from "../../../plugins/after-commit.js";
 import { type Actor, audit, invalid, type PageQuery, page, paging } from "../common.js";
 
 function view({ id, date, reason }: SchoolHoliday) {
@@ -16,8 +17,11 @@ export async function create(tx: Tx, input: { date: string; reason: string }, wh
   const holiday = await tx.schoolHoliday.create({
     data: { schoolId: who.schoolId, date: new Date(input.date), reason: input.reason },
   });
-  await audit(tx, who, "school_holiday", holiday.id, "create", undefined, { date: input.date });
-  await reconcileCalendar(tx, who.actorId, who.at);
+  const source = await audit(tx, who, "school_holiday", holiday.id, "create", undefined, {
+    date: input.date,
+  });
+  const affected = await reconcileCalendar(tx, who.actorId, who.at);
+  await enqueuePush(tx, source, affected, "schedule_changed");
   return view(holiday);
 }
 export async function update(tx: Tx, id: string, reason: string, who: Actor) {
@@ -27,6 +31,9 @@ export async function update(tx: Tx, id: string, reason: string, who: Actor) {
 }
 export async function remove(tx: Tx, id: string, who: Actor) {
   const h = await tx.schoolHoliday.delete({ where: { id } });
-  await audit(tx, who, "school_holiday", id, "delete", { date: dateOnly(h.date) });
-  if (dateOnly(h.date) >= istDate(who.at)) await reconcileCalendar(tx, who.actorId, who.at);
+  const source = await audit(tx, who, "school_holiday", id, "delete", { date: dateOnly(h.date) });
+  if (dateOnly(h.date) >= istDate(who.at)) {
+    const affected = await reconcileCalendar(tx, who.actorId, who.at);
+    await enqueuePush(tx, source, affected, "schedule_changed");
+  }
 }

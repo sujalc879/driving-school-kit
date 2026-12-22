@@ -56,7 +56,8 @@
         "DATA_ENCRYPTION_KEY",
         "MIN_APP_VERSION",
         "STORAGE_DRIVER",
-        "STORAGE_LOCAL_DIR"
+        "STORAGE_LOCAL_DIR",
+        "PUSH_DRIVER"
       ]
     },
     "@ds/api#test": {
@@ -83,7 +84,31 @@
     "@ds/worker#dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["NODE_ENV", "REDIS_URL", "DATABASE_URL", "CLOCK_OVERRIDE", "TERM", "CI"]
+      "passThroughEnv": [
+        "NODE_ENV",
+        "REDIS_URL",
+        "DATABASE_URL",
+        "CLOCK_OVERRIDE",
+        "TERM",
+        "CI",
+        "DATABASE_ADMIN_URL",
+        "PUSH_DRIVER"
+      ]
+    },
+    "@ds/worker#test": {
+      "cache": false,
+      "passThroughEnv": [
+        "TEST_DATABASE_URL",
+        "TEST_DATABASE_ADMIN_URL",
+        "TEST_DATABASE_MIGRATE_URL",
+        "REDIS_URL",
+        "APP_URL",
+        "NODE_ENV",
+        "WHATSAPP_DRIVER",
+        "PUSH_DRIVER",
+        "STORAGE_DRIVER"
+      ],
+      "dependsOn": ["@ds/api#test"]
     }
   }
 }

@@ -46,6 +46,11 @@ export class Sessions {
   };
   snapshot = () => this.state;
 
+  // A stable, non-secret cache partition across refreshes of the same identity.
+  get identity() {
+    return this.generation;
+  }
+
   private set(state: SessionState) {
     this.state = state;
     for (const listener of this.listeners) listener();

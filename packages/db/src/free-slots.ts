@@ -4,7 +4,6 @@ import {
   candidates,
   type Interval,
   interval,
-  overlaps,
   pending,
   remainingBookings,
   scheduleInclude,
@@ -39,6 +38,30 @@ export async function commitments(
   }
   return busy;
 }
+// Intersect the available quarter hours across all requested days. Walking dates and
+// starts in order lets each busy interval be considered once, even for a long course.
+export function freeStarts(dates: string[], minutes: number, busy: Interval[], at: Date) {
+  if (!dates.length) return [];
+  let slots: string[] = [];
+  for (let m = 0; m + minutes <= 1440; m += 15)
+    slots.push([Math.floor(m / 60), m % 60].map((n) => String(n).padStart(2, "0")).join(":"));
+  const spans = busy.toSorted((a, b) => +a.startsAt - +b.startsAt);
+  let cursor = 0;
+  let freeAt = at;
+  for (const day of dates.toSorted()) {
+    slots = slots.filter((slot) => {
+      const { startsAt, endsAt } = interval(day, slot, minutes);
+      let next = spans[cursor];
+      while (next && next.startsAt < endsAt) {
+        if (next.endsAt > freeAt) freeAt = next.endsAt;
+        next = spans[++cursor];
+      }
+      return startsAt >= freeAt;
+    });
+    if (!slots.length) break;
+  }
+  return slots;
+}
 export async function freeSlots(tx: Tx, { trainerId, courseId, startDate }: SlotQuery, at: Date) {
   await tx.user.findUniqueOrThrow({
     where: { id: trainerId, role: "trainer", isActive: true },
@@ -52,16 +75,5 @@ export async function freeSlots(tx: Tx, { trainerId, courseId, startDate }: Slot
   const cal = await calendar(tx);
   const dates = workingDates(startDate, cal.weekdays, cal.holidays, Math.min(7, _count.lessons));
   const busy = await commitments(tx, trainerId, at);
-  const slotStarts: string[] = [];
-  for (let m = 0; m + classMinutes <= 1440; m += 15) {
-    const slot = [Math.floor(m / 60), m % 60].map((n) => String(n).padStart(2, "0")).join(":");
-    if (
-      dates.every((day) => {
-        const span = interval(day, slot, classMinutes);
-        return span.startsAt >= at && !busy.some((other) => overlaps(span, other));
-      })
-    )
-      slotStarts.push(slot);
-  }
-  return { dates, slotStarts };
+  return { dates, slotStarts: freeStarts(dates, classMinutes, busy, at) };
 }
