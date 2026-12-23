@@ -5,6 +5,19 @@ import { tenantTables } from "./tables.js";
 
 export { withSchool as asSchool };
 
+export function makeReportExport(tx: Tx, schoolId: string, requestedBy: string) {
+  return tx.reportExport.create({
+    data: {
+      schoolId,
+      requestedBy,
+      clientRequestId: randomUUID(),
+      view: "monthly",
+      period: "2026-04",
+      format: "xlsx",
+    },
+  });
+}
+
 export async function resetTestDb(): Promise<void> {
   const connectionString = process.env.TEST_DATABASE_MIGRATE_URL;
   if (

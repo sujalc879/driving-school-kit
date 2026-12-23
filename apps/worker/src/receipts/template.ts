@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
 import { validatedLogo } from "@ds/integrations/storage";
 import { amountInWords, formatDate, formatINR, formatTime, istDate } from "@ds/shared";
 import type { ReceiptInput } from "@ds/shared/contract";
+import { escapeText, fonts } from "../documents.js";
 
 export type ReceiptDocument = ReceiptInput & {
   receiptNo: string;
@@ -10,25 +10,6 @@ export type ReceiptDocument = ReceiptInput & {
   upiRef: string | null;
   amountPaise: number;
 } & ({ kind: "original" } | { kind: "void"; voidedAt: string; voidReason: string });
-
-const fonts = [
-  ["Noto Sans", "noto-sans-latin"],
-  ["Noto Sans Ext", "noto-sans-latin-ext"],
-  ["Noto Sans Devanagari", "noto-sans-devanagari-devanagari"],
-]
-  .flatMap(([family, file]) =>
-    [400, 700].map((weight) => {
-      const path = new URL(`../../assets/fonts/${file}-${weight}-normal.woff2`, import.meta.url);
-      const data = readFileSync(path, "base64");
-      return `@font-face { font-family: "${family}"; font-weight: ${weight};
-      src: url(data:font/woff2;base64,${data}) format("woff2"); }`;
-    }),
-  )
-  .join("\n");
-
-function escapeText(text: string) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-}
 
 function logoImage(logo: Uint8Array | null) {
   if (!logo) return "";

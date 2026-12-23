@@ -3,7 +3,6 @@ import { now } from "@ds/shared/time";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import { renderReceipt } from "./jobs.js";
-import { closePdfBrowser } from "./pdf.js";
 import { sweepReceipts } from "./sweep.js";
 
 export async function registerSweep(queue: Queue) {
@@ -32,7 +31,14 @@ export async function restoreSweep(queue: Queue, scan: () => Promise<void>) {
   await scan();
 }
 
-export async function startReceipts() {
+type Scan = (at: Date) => Promise<void>;
+export async function scanOutbox(receipts: Scan, reports: Scan) {
+  const at = now();
+  const results = await Promise.allSettled([receipts(at), reports(at)]);
+  if (results.some((result) => result.status === "rejected")) throw Error("Outbox scan failed");
+}
+
+export async function startReceipts(reports: Scan) {
   const connection = { url: z.url().parse(process.env.REDIS_URL), connectTimeout: 2000 };
   let started = false;
   const queue = new Queue("receipts", {
@@ -52,13 +58,14 @@ export async function startReceipts() {
     await queue.close();
     throw error;
   }
+  const scan = () => scanOutbox((at) => sweepReceipts(queue, at), reports);
   const worker = new Worker<unknown>(
     "receipts",
     async (job) => {
       try {
         if (job.name === "outbox.sweep") {
           z.strictObject({}).parse(job.data);
-          return await sweepReceipts(queue, now());
+          return await scan();
         }
         const data = receiptJobSchema.parse(job.data);
         if (job.name !== "receipt.render" || job.id !== data.receiptFileId) throw Error();
@@ -70,7 +77,6 @@ export async function startReceipts() {
     { connection },
   );
   worker.on("error", warn);
-  const scan = () => sweepReceipts(queue, now());
   let checking: Promise<void> | undefined;
   function check(work: () => Promise<void>) {
     checking ??= work()
@@ -85,6 +91,6 @@ export async function startReceipts() {
     clearInterval(timer);
     await worker.close();
     await checking;
-    await Promise.all([closePdfBrowser(), queue.close()]);
+    await queue.close();
   };
 }

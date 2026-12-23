@@ -6,15 +6,22 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { now } from "@ds/shared/time";
 import { z } from "zod";
 import {
+  checkedExport,
   checkedReceipt,
   checkLogoKey,
+  ExportNotFound,
+  exportFilename,
+  exportMime,
   type LogoStore,
+  maxExportBytes,
   maxLogoBytes,
   maxReceiptBytes,
   ReceiptNotFound,
   receiptFilename,
+  type S3Exports,
   type S3Receipts,
 } from "./types.js";
 
@@ -25,7 +32,7 @@ type StoredObject = {
   Metadata?: Record<string, string>;
 };
 // An unversioned or suspended bucket can return the mutable "null" version.
-const receiptVersion = z
+const objectVersion = z
   .string()
   .min(1)
   .max(1024)
@@ -35,7 +42,10 @@ export type S3Adapter = {
   put(command: PutObjectCommand): Promise<unknown>;
   remove(command: DeleteObjectCommand): Promise<unknown>;
   versioning(command: GetBucketVersioningCommand): Promise<{ Status?: string }>;
-  sign(command: GetObjectCommand, options: { expiresIn: number }): Promise<string>;
+  sign(
+    command: GetObjectCommand,
+    options: { expiresIn: number; signingDate?: Date },
+  ): Promise<string>;
 };
 export function awsStorage(region: string): S3Adapter {
   const client = new S3Client({ region });
@@ -131,7 +141,7 @@ export function createS3Stores(schoolId: string, bucket: string, sdk: S3Adapter)
         inputSha256: metadata?.inputsha256,
         sha256: metadata?.sha256,
       });
-      return { ...verified, versionId: receiptVersion.parse(result.VersionId) };
+      return { ...verified, versionId: objectVersion.parse(result.VersionId) };
     },
     async signGet(key, seconds, versionId) {
       const { Bucket, Key, filename } = receipt(key);
@@ -140,7 +150,7 @@ export function createS3Stores(schoolId: string, bucket: string, sdk: S3Adapter)
         new GetObjectCommand({
           Bucket,
           Key,
-          VersionId: receiptVersion.parse(versionId),
+          VersionId: objectVersion.parse(versionId),
           ResponseContentDisposition: `attachment; filename="${filename}"`,
           ResponseCacheControl: "private, no-store",
         }),
@@ -149,5 +159,67 @@ export function createS3Stores(schoolId: string, bucket: string, sdk: S3Adapter)
       return z.url({ protocol: /^https$/ }).parse(url);
     },
   };
-  return { logos, receipts };
+  const exports: S3Exports = {
+    async putIfAbsent(Key, bytes, input) {
+      const filename = exportFilename(Key, schoolId);
+      const { metadata } = checkedExport(Key, schoolId, bytes, input);
+      const Bucket = bucket;
+      const versioning = await sdk.versioning(new GetBucketVersioningCommand({ Bucket }));
+      if (versioning.Status !== "Enabled") throw new Error("Export storage requires versioning");
+      try {
+        await sdk.put(
+          new PutObjectCommand({
+            Bucket,
+            Key,
+            Body: bytes,
+            ServerSideEncryption: "AES256",
+            IfNoneMatch: "*",
+            ContentType: exportMime[metadata.format],
+            CacheControl: "private, no-store",
+            ContentDisposition: `attachment; filename="${filename}"`,
+            Metadata: { schoolid: schoolId, report: JSON.stringify(metadata) },
+          }),
+        );
+        return "stored";
+      } catch (error) {
+        if (error instanceof Error && error.name === "PreconditionFailed") return "exists";
+        throw error;
+      }
+    },
+    async read(Key) {
+      exportFilename(Key, schoolId);
+      const object = await sdk.get(new GetObjectCommand({ Bucket: bucket, Key })).catch((error) => {
+        if (error instanceof Error && error.name === "NoSuchKey") throw new ExportNotFound();
+        throw error;
+      });
+      const bytes = await readBounded(object, maxExportBytes);
+      if (object.Metadata?.schoolid !== schoolId || !object.Metadata.report)
+        throw new Error("Missing export metadata");
+      const file = checkedExport(Key, schoolId, bytes, JSON.parse(object.Metadata.report));
+      return { ...file, versionId: objectVersion.parse(object.VersionId) };
+    },
+    async remove(Key, versionId) {
+      exportFilename(Key, schoolId);
+      await sdk.remove(
+        new DeleteObjectCommand({ Bucket: bucket, Key, VersionId: objectVersion.parse(versionId) }),
+      );
+    },
+    async signGet(Key, seconds, versionId, signingDate = now()) {
+      const filename = exportFilename(Key, schoolId);
+      if (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600)
+        throw new Error("Invalid export lifetime");
+      const url = await sdk.sign(
+        new GetObjectCommand({
+          Bucket: bucket,
+          Key,
+          VersionId: objectVersion.parse(versionId),
+          ResponseContentDisposition: `attachment; filename="${filename}"`,
+          ResponseCacheControl: "private, no-store",
+        }),
+        { expiresIn: seconds, signingDate },
+      );
+      return z.url({ protocol: /^https$/ }).parse(url);
+    },
+  };
+  return { logos, receipts, exports };
 }

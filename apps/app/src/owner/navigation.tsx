@@ -6,6 +6,7 @@ import { ui } from "./ui";
 const links = [
   ["Schedule", "Day and week", "schedule"],
   ["Students", "Profiles and progress", "students"],
+  ["Fee collection", "Reports and exports", "fees"],
   ["Courses", "Fees and lessons", "courses"],
   ["Trainers", "Staff and availability", "trainers"],
   ["Settings", "School and holidays", "settings"],

@@ -1,21 +1,28 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { createLocalLogoStore, createLocalReceiptStore } from "./local.js";
+import { createLocalExportStore, createLocalLogoStore, createLocalReceiptStore } from "./local.js";
 import { awsStorage, createS3Stores, type S3Adapter } from "./s3.js";
-import type { LogoStore, ReceiptStore, S3Receipts } from "./types.js";
+import type { ExportStore, LogoStore, ReceiptStore, S3Exports, S3Receipts } from "./types.js";
 
-export { createLocalLogoStore, createLocalReceiptStore } from "./local.js";
+export { createLocalExportStore, createLocalLogoStore, createLocalReceiptStore } from "./local.js";
 export { logoKeyConflict, validatedLogo } from "./logo.js";
 export { createS3Stores, type S3Adapter } from "./s3.js";
 export {
+  ExportNotFound,
+  type ExportStore,
+  exportFilename,
+  exportKey,
+  exportMime,
   type LogoStore,
+  maxExportBytes,
   maxReceiptBytes,
   type ReceiptMetadata,
   ReceiptNotFound,
   type ReceiptStore,
   receiptFilename,
   receiptKey,
+  type S3Exports,
   type S3Receipts,
 } from "./types.js";
 
@@ -27,6 +34,7 @@ function stores(schoolId: string) {
     const directory = resolve(root, process.env.STORAGE_LOCAL_DIR || ".data/storage");
     return {
       logos: createLocalLogoStore(directory, schoolId),
+      exports: createLocalExportStore(directory, schoolId),
       receipts: createLocalReceiptStore(directory, schoolId),
     };
   }
@@ -41,4 +49,8 @@ export function receiptStore(schoolId: string): ReceiptStore | S3Receipts {
 }
 export function logoStore(schoolId: string): LogoStore {
   return stores(schoolId).logos;
+}
+
+export function exportStore(schoolId: string): ExportStore | S3Exports {
+  return stores(schoolId).exports;
 }

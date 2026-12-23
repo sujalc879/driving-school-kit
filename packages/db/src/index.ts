@@ -1,7 +1,14 @@
 export { findUserForLogin } from "./auth.js";
 export { calendar, closed, effectiveSlot, overlaps } from "./calendar.js";
-export { disconnectDatabase, type Tx, withPlatform, withSchool } from "./client.js";
+export {
+  disconnectDatabase,
+  type TransactionOptions,
+  type Tx,
+  withPlatform,
+  withSchool,
+} from "./client.js";
 export { DatabaseError, isClientRequestConflict, mapDatabaseError } from "./errors.js";
+export { feeReport, reportDocument } from "./fee-reports.js";
 export { commitments, freeSlots, type SlotQuery } from "./free-slots.js";
 export type {
   AuditLog,
@@ -16,6 +23,7 @@ export type {
   Payment,
   ReceiptCounter,
   ReceiptFile,
+  ReportExport,
   School,
   SchoolHoliday,
   Student,

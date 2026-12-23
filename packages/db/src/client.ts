@@ -6,7 +6,8 @@ import { PrismaClient } from "./generated/prisma/client.js";
 
 export type Tx = Prisma.TransactionClient;
 
-type TransactionOptions = {
+export type TransactionOptions = {
+  isolationLevel?: "RepeatableRead";
   timeoutMs?: number;
   /** A static operation name for diagnostics, such as "fees.report". */
   operation?: string;
@@ -45,6 +46,7 @@ async function runTransaction<T>(
     return await clientFor(role).$transaction(fn, {
       timeout: options?.timeoutMs ?? 10_000,
       maxWait: 5_000,
+      isolationLevel: options?.isolationLevel,
     });
   } catch (error) {
     const mapped = mapDatabaseError(error);

@@ -222,6 +222,16 @@ Use a claim UUID and time to fence each render attempt. Publish bytes with file 
 
 M5 writes consent-gated inspection rows only. Future senders must exclude historical M4 and M5 rows. Revisit this boundary when delivery is implemented and review retention before enabling real schools.
 
+## ADR-028 · Reconcile collections from payments and expire private report files
+
+**Status** Accepted · 2026-12-23
+
+Use one owner reporting contract for months, Indian FY quarters and years. Aggregate valid payments by paid date regardless of student archive or PDF availability. List voids by the same date, separate from collections. Group by course ID with current names to avoid splitting renamed courses. Keep the receipt itself as issued under ADR-027.
+
+A repeatable-read transaction gives each response or export consistent figures during concurrent payments and voids. The worker reads the whole period when it starts preparing the file. Label the report with this time. Keep only request and file metadata in the school-scoped outbox. A repeated client request UUID resolves to the same export. Allow authorized exports on read-only schools while keeping normal writes blocked.
+
+Publish Excel and PDF privately with an identity and digest. Grant download links only to the owner on request and for at most the lesser of one hour and the remaining file lifetime. Remove export bytes after 24 hours, including the exact version in S3. Limit in-memory generation to 25,000 payments including voids and 16 MiB per export. Fail oversized requests without truncating the ledger. Revisit the renderer if pilot schools need larger reports or snapshots fixed at request time.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

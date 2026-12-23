@@ -1,6 +1,8 @@
 import { disconnectDatabase } from "@ds/db";
+import { closePdfBrowser } from "./documents.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { startReceipts } from "./receipts/queue.js";
+import { startReports } from "./reports/queue.js";
 import { startSchedule } from "./schedule.js";
 
 async function main() {
@@ -11,7 +13,14 @@ async function main() {
     throw error;
   });
 
-  const closeReceipts = await startReceipts().catch(async (error) => {
+  const reports = await startReports().catch(async (error) => {
+    await Promise.all([worker.close(), queue.close(), closeSchedule()]);
+    await disconnectDatabase();
+    throw error;
+  });
+  const closeReceipts = await startReceipts(reports.sweep).catch(async (error) => {
+    await reports.close();
+    await closePdfBrowser();
     await Promise.all([worker.close(), queue.close(), closeSchedule()]);
     await disconnectDatabase();
     throw error;
@@ -25,6 +34,8 @@ async function main() {
     }, 10_000).unref();
     try {
       await Promise.all([worker.close(), queue.close(), closeSchedule(), closeReceipts()]);
+      await reports.close();
+      await closePdfBrowser();
       await disconnectDatabase();
       clearTimeout(deadline);
     } catch {

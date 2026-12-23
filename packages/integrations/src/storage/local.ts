@@ -3,9 +3,14 @@ import { link, lstat, mkdir, mkdtemp, open, rename, rm, unlink, writeFile } from
 import { dirname, join, parse, resolve, sep } from "node:path";
 import { z } from "zod";
 import {
+  checkedExport,
   checkedReceipt,
   checkLogoKey,
+  ExportNotFound,
+  type ExportStore,
+  exportFilename,
   type LogoStore,
+  maxExportBytes,
   maxLogoBytes,
   maxReceiptBytes,
   ReceiptNotFound,
@@ -90,6 +95,39 @@ export function createLocalLogoStore(directory: string, schoolId: string): LogoS
   };
 }
 
+async function publish(
+  target: string,
+  name: "receipt.pdf" | "report",
+  bytes: Uint8Array,
+  metadata: unknown,
+): Promise<"stored" | "exists"> {
+  await directories(dirname(target), true);
+  // A valid published entry is a nonempty directory. POSIX rename cannot
+  // replace it, so racing publishers never expose a partial pair of files.
+  const stage = await mkdtemp(join(dirname(target), ".private-"));
+  try {
+    await writeFile(join(stage, name), bytes, privateFile);
+    await writeFile(join(stage, "metadata.json"), JSON.stringify(metadata), privateFile);
+    try {
+      // Also reject empty directories and links left by an external actor.
+      const found = await lstat(target);
+      if (!found.isDirectory()) throw new Error("Unsafe private location");
+      return "exists";
+    } catch (error) {
+      if (!hasCode(error, "ENOENT")) throw error;
+    }
+    try {
+      await rename(stage, target);
+      return "stored";
+    } catch (error) {
+      if (hasCode(error, "ENOTEMPTY") || hasCode(error, "EEXIST")) return "exists";
+      throw error;
+    }
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}
+
 export function createLocalReceiptStore(directory: string, schoolId: string): ReceiptStore {
   z.uuid().parse(schoolId);
   function file(key: string) {
@@ -100,31 +138,7 @@ export function createLocalReceiptStore(directory: string, schoolId: string): Re
     async putIfAbsent(key, bytes, input) {
       const target = file(key);
       const { metadata } = checkedReceipt(bytes, input);
-      await directories(dirname(target), true);
-      // A valid published entry is a nonempty directory. POSIX rename cannot
-      // replace it, so racing publishers never expose a partial pair of files.
-      const stage = await mkdtemp(join(dirname(target), ".receipt-"));
-      try {
-        await writeFile(join(stage, "receipt.pdf"), bytes, privateFile);
-        await writeFile(join(stage, "metadata.json"), JSON.stringify(metadata), privateFile);
-        try {
-          // Also reject empty directories and links left by an external actor.
-          const found = await lstat(target);
-          if (!found.isDirectory()) throw new Error("Unsafe receipt location");
-          return "exists";
-        } catch (error) {
-          if (!hasCode(error, "ENOENT")) throw error;
-        }
-        try {
-          await rename(stage, target);
-          return "stored";
-        } catch (error) {
-          if (hasCode(error, "ENOTEMPTY") || hasCode(error, "EEXIST")) return "exists";
-          throw error;
-        }
-      } finally {
-        await rm(stage, { recursive: true, force: true });
-      }
+      return publish(target, "receipt.pdf", bytes, metadata);
     },
     async read(key) {
       const target = file(key);
@@ -138,6 +152,62 @@ export function createLocalReceiptStore(directory: string, schoolId: string): Re
       const bytes = await readPrivate(join(target, "receipt.pdf"), maxReceiptBytes);
       const metadata = await readPrivate(join(target, "metadata.json"), 1024);
       return checkedReceipt(bytes, JSON.parse(metadata.toString("utf8")));
+    },
+  };
+}
+
+export function createLocalExportStore(directory: string, schoolId: string): ExportStore {
+  z.uuid().parse(schoolId);
+  function file(key: string) {
+    exportFilename(key, schoolId);
+    return join(directory, key);
+  }
+  // An interrupted deletion can leave an unpublished directory with only one file.
+  async function resumeRemoval(key: string) {
+    const deleting = `${file(key)}.deleting`;
+    try {
+      await directories(deleting);
+      await rm(deleting, { recursive: true, force: true });
+    } catch (error) {
+      if (!hasCode(error, "ENOENT")) throw error;
+    }
+  }
+  return {
+    resumeRemoval,
+    async putIfAbsent(key, bytes, input) {
+      const target = file(key);
+      const { metadata } = checkedExport(key, schoolId, bytes, input);
+      return publish(target, "report", bytes, metadata);
+    },
+    async read(key) {
+      const target = file(key);
+      try {
+        await directories(target);
+      } catch (error) {
+        if (hasCode(error, "ENOENT")) throw new ExportNotFound();
+        throw error;
+      }
+      const bytes = await readPrivate(join(target, "report"), maxExportBytes);
+      const metadata = await readPrivate(join(target, "metadata.json"), 1024);
+      return checkedExport(key, schoolId, bytes, JSON.parse(metadata.toString("utf8")));
+    },
+    async remove(key, versionId) {
+      if (versionId !== undefined) throw new Error("Unexpected local version");
+      const target = file(key);
+      const deleting = `${target}.deleting`;
+      await resumeRemoval(key);
+      try {
+        await directories(target);
+      } catch (error) {
+        if (hasCode(error, "ENOENT")) return;
+        throw error;
+      }
+      for (const name of ["report", "metadata.json"]) {
+        const entry = await lstat(join(target, name));
+        if (!entry.isFile() || entry.nlink !== 1) throw new Error("Unsafe export file");
+      }
+      await rename(target, deleting);
+      await resumeRemoval(key);
     },
   };
 }

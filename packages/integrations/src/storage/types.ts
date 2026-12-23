@@ -1,4 +1,10 @@
 import { createHash } from "node:crypto";
+import {
+  type ExportMetadata,
+  exportMetadataSchema,
+  type Format,
+  formatSchema,
+} from "@ds/shared/contract";
 import { z } from "zod";
 
 export type LogoStore = {
@@ -70,4 +76,52 @@ export function receiptFilename(key: string, schoolId?: string) {
   )
     throw new Error("Invalid receipt key");
   return `${number.replaceAll("/", "-")}${suffix ?? ""}.pdf`;
+}
+
+export type ExportStore = {
+  putIfAbsent(
+    key: string,
+    bytes: Uint8Array,
+    metadata: ExportMetadata,
+  ): Promise<"stored" | "exists">;
+  read(key: string): Promise<{ bytes: Uint8Array; metadata: ExportMetadata; versionId?: string }>;
+  remove(key: string, versionId?: string): Promise<void>;
+  resumeRemoval?(key: string): Promise<void>;
+};
+export type S3Exports = ExportStore & {
+  signGet(key: string, seconds: number, versionId: string, signingDate?: Date): Promise<string>;
+};
+export class ExportNotFound extends Error {}
+
+export const maxExportBytes = 16 * 1024 * 1024;
+export const exportMime = {
+  pdf: "application/pdf",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+} as const;
+
+export function exportKey(schoolId: string, exportId: string, format: Format) {
+  z.uuid().parse(schoolId);
+  z.uuid().parse(exportId);
+  formatSchema.parse(format);
+  return `schools/${schoolId}/exports/${exportId}.${format}`;
+}
+
+export function exportFilename(key: string, schoolId: string) {
+  const [, id, extension] = /^schools\/[^/]+\/exports\/([^/]+)\.(xlsx|pdf)$/.exec(key) ?? [];
+  const format = formatSchema.parse(extension);
+  if (!id || key !== exportKey(schoolId, id, format)) throw new Error("Invalid export key");
+  return `Fee-collection-${id}.${format}`;
+}
+
+export function checkedExport(key: string, schoolId: string, bytes: Uint8Array, input: unknown) {
+  const metadata = exportMetadataSchema.parse(input);
+  const signature = metadata.format === "pdf" ? "%PDF-" : "PK\x03\x04";
+  if (
+    key !== exportKey(schoolId, metadata.exportId, metadata.format) ||
+    bytes.length > maxExportBytes ||
+    Buffer.from(bytes.subarray(0, signature.length)).toString("latin1") !== signature ||
+    createHash("sha256").update(bytes).digest("hex") !== metadata.sha256
+  )
+    throw new Error("Invalid export content");
+  return { bytes, metadata };
 }

@@ -78,6 +78,8 @@ it("routes each role and preserves the read-only Save error", async () => {
     expect(container.textContent).toContain("Today₹2,000");
     expect(container.textContent).toContain("This month₹3,250");
     expect(container.textContent).toContain("Outstanding₹4,000");
+    await click("Fee collection ›Reports and exports");
+    expect(fixtures.router.push).toHaveBeenCalledWith("/(owner)/fees");
     await click("Edit school name");
     const field = container.querySelector<HTMLInputElement>('input[aria-label="School name"]');
     if (!field) throw new Error("School name field is missing");
@@ -103,7 +105,7 @@ it("routes each role and preserves the read-only Save error", async () => {
     expect(container.textContent).toBe("Redirected");
     await act(async () => root.render(createElement(Today)));
     expect(container.textContent).toContain("Today");
-    expect(container.textContent).not.toMatch(/fee|payment|balance/i);
+    expect(container.textContent).not.toMatch(/fee|payment|balance|collection|export/i);
   } finally {
     await act(async () => root.unmount());
     container.remove();

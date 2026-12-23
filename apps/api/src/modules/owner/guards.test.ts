@@ -21,10 +21,20 @@ it("guards every owner setup route", async () => {
     });
     return startSession(tx, app.authCrypto, user, "android");
   });
+  const admin = await app.authCrypto.access({
+    schoolId: null,
+    role: "admin",
+    platform: "web",
+    userId: randomUUID(),
+    sessionId: randomUUID(),
+  });
   const contact = { name: "Test", phone };
   const slot = { courseId: id, trainerId: id, startDate: "2027-01-04" };
   const reads = [
     "collections",
+    "fee-reports?view=monthly&period=2026-04",
+    `fee-reports/exports/${id}`,
+    `fee-reports/exports/${id}/download`,
     `receipt-files/${id}/download`,
     `enrollments/${id}/payments`,
     "settings",
@@ -79,6 +89,11 @@ it("guards every owner setup route", async () => {
   ];
   for (const [method, path, body] of [
     ...reads.map((p) => ["GET", p, undefined] as const),
+    [
+      "POST",
+      "fee-reports/exports",
+      { view: "monthly", period: "2026-04", format: "pdf", clientRequestId: id },
+    ] as const,
     ...writes,
   ]) {
     expect(
@@ -92,6 +107,7 @@ it("guards every owner setup route", async () => {
       ).statusCode,
       path,
     ).toBe(426);
+    expect((await call(method, path, body, admin)).statusCode, path).toBe(403);
     const denied = await call(method, path, body, trainer.accessToken);
     expect(denied.statusCode, path).toBe(403);
     expect(denied.body).not.toMatch(/fee|balance|payment/i);

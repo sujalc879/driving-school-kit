@@ -12,6 +12,7 @@ import { classActionRoutes } from "./modules/class-actions/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { admissionsRoutes } from "./modules/owner/admissions/routes.js";
 import { coursesRoutes } from "./modules/owner/courses/routes.js";
+import { feeReportRoutes } from "./modules/owner/fee-reports/routes.js";
 import { holidaysRoutes } from "./modules/owner/holidays/routes.js";
 import { paymentRoutes } from "./modules/owner/payments/routes.js";
 import { scheduleRoutes } from "./modules/owner/schedule/routes.js";
@@ -21,6 +22,7 @@ import { studentsRoutes } from "./modules/owner/students/routes.js";
 import { trainersRoutes } from "./modules/owner/trainers/routes.js";
 import { tickRoutes } from "./modules/ticks/routes.js";
 import { trainerRoutes } from "./modules/trainer/routes.js";
+import type { Publish } from "./plugins/after-commit.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
@@ -36,7 +38,7 @@ const routeNotFound = notFoundResponseSchema.parse({
   error: { code: NOT_FOUND, message: "Route not found", details: {} },
 });
 
-export function buildApp() {
+export function buildApp(options: { publish?: Publish } = {}) {
   const settings = settingsSchema.parse({
     databaseUrl:
       process.env.NODE_ENV === "test" ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL,
@@ -58,13 +60,14 @@ export function buildApp() {
   installErrors(app);
   installAppVersion(app, process.env.MIN_APP_VERSION ?? "0.0.0");
   installAuth(app);
-  installSchoolContext(app);
+  installSchoolContext(app, options.publish);
   app.register(registerAuthRoutes);
   app.register(registerAdminAuthRoutes);
   app.register(adminSchoolsRoutes);
   app.register(ownerSchoolProfileRoutes);
   app.register(admissionsRoutes);
   app.register(paymentRoutes);
+  app.register(feeReportRoutes);
   app.register(studentsRoutes);
   app.register(holidaysRoutes);
   app.register(scheduleRoutes);

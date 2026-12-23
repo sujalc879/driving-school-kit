@@ -6,7 +6,13 @@ import { z } from "zod";
 
 export const pushSchema = z.strictObject({ schoolId: z.uuid(), eventId: z.uuid() });
 const fake = new FakePush();
-const kindSchema = z.enum(["new_student", "schedule_changed", "schedule_failed", "receipt_failed"]);
+const kindSchema = z.enum([
+  "new_student",
+  "schedule_changed",
+  "schedule_failed",
+  "receipt_failed",
+  "report_failed",
+]);
 const classAction = z.object({ sessionId: z.uuid(), enrollmentId: z.uuid() });
 const assignee = z.object({ trainerId: z.uuid() });
 
@@ -41,6 +47,11 @@ async function recipientEvent(tx: Tx, id: string, at: Date) {
   )
     return;
   const event = { eventId: id, recipientId, kind: kindSchema.parse(kind) };
+  if (kind === "report_failed") {
+    if (recipient.role === "owner" && source.entity === "report_export" && source.action === kind)
+      return event;
+    return;
+  }
   if (kind === "receipt_failed") {
     if (recipient.role === "owner" && source.entity === "receipt_file" && source.action === kind)
       return event;
