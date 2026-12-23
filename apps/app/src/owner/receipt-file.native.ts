@@ -1,9 +1,10 @@
-import type { Download } from "@ds/shared/contract";
+import type { Download, ExportDownload } from "@ds/shared/contract";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
+import { fileType } from "./file-type";
 
-export async function openReceipt(download: Download, active: () => boolean) {
+async function openFile(download: Download | ExportDownload, active: () => boolean) {
   if (!(await isAvailableAsync())) throw new Error("Sharing unavailable");
   if (!active()) return;
   const file = new File(Paths.cache, `${randomUUID()}-${download.filename}`);
@@ -16,12 +17,14 @@ export async function openReceipt(download: Download, active: () => boolean) {
     }
     if (active()) {
       await shareAsync(file.uri, {
-        mimeType: "application/pdf",
-        UTI: "com.adobe.pdf",
-        dialogTitle: "Share receipt",
+        ...fileType(download),
+        dialogTitle: "format" in download ? "Share fee report" : "Share receipt",
       });
     }
   } finally {
     if (file.exists) file.delete();
   }
 }
+
+export const openReceipt = (file: Download, active: () => boolean) => openFile(file, active);
+export const openExport = (file: ExportDownload, active: () => boolean) => openFile(file, active);

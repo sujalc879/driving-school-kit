@@ -119,6 +119,14 @@ Record ₹2,000 cash against the ₹6,000 due. Check **Share original PDF**, ver
 
 Prepare a ₹6,000 UPI payment. Record the current airplane mode setting in the emulator's Settings. Enable it, check Save, restore the original setting and check the database before retrying. Loopback can remain accessible. There must be only one valid UPI payment. Admit one student with ₹500 cash and another with no payment. Confirm three payment numbers overall and sign out. Follow the verified cleanup instructions above. The web lost-response check independently verifies the same request UUID after a committed response is dropped.
 
+## Check fee reports on DrivingSchoolTest
+
+Use a fresh pair and private storage from the [M6 setup](plans/M6-fee-collection-reports.md#concrete-steps). Use the demo seed and set `CLOCK_OVERRIDE=2026-04-04T10:00:00+05:30` for the disposable API and worker. Follow the [walkthrough](plans/M6-fee-collection-reports.md#validation-and-acceptance). Keep the web run independent. Start `scripts/android-emulator.sh run` and `scripts/android-emulator.sh metro 4104 8084` in persistent sessions, verify `scripts/android-emulator.sh status` and run `scripts/android-emulator.sh open 4104 8084`.
+
+Sign in as `owner1@example.test` using the private demo output. Open **Fee collection** and check ₹1,750 UPI in April. **Voided (1)** shows ₹500 excluded. **Quarterly** then **Previous quarter** should show January–March 2026 and ₹1,000 cash. Return to Q1, choose **Yearly** and check ₹1,750. Switch back to Monthly. Export Excel, wait for **Share Excel**, verify the XLSX attachment and dismiss the chooser. Repeat with PDF. Never select a recipient.
+
+On the Android 15 AOSP image, Bluetooth can be the only app that accepts XLSX. Android then goes directly to **Choose Bluetooth device**. To confirm the attachment while this screen is visible, run `scripts/android-emulator.sh adb shell dumpsys activity permissions | grep -oE 'Fee-collection-[0-9a-f-]+\.xlsx' | wc -l` and expect a positive count. Dismiss with Back. The PDF chooser displays the filename directly. Sign out and follow the verified cleanup steps.
+
 ## Installation and troubleshooting
 
 This Mac uses Apple M4, 16 GiB RAM and Hypervisor.Framework. The AVD uses the Pixel 6 hardware profile with a 1080 × 2400 display, 400 dpi, four virtual CPUs, 3072 MiB RAM, a 6 GiB data partition and host graphics. Keyboard input is enabled. Cameras, audio and snapshots are disabled for testing. Android 15 AOSP ARM64 has no Google Play services. Test real notification integrations separately when they are introduced.

@@ -57,6 +57,12 @@ Follow the [isolated M4 walkthrough](docs/plans/M4-trainer-schedule.md#validatio
 
 The worker fills the next seven working days at 12:30 AM IST. Classroom messages are stored for inspection and pushes use the fake driver. No external delivery is required.
 
+## Try fee collection reports
+
+Use the [M6 disposable setup and checks](docs/plans/M6-fee-collection-reports.md#concrete-steps). Run the migrations and demo seed on the temporary instance, then start the API, worker and Expo with the same local file directory and fake drivers. Sign in as `owner1@example.test` using the private seed output. Open **Home → Fee collection**. Tap the period label to choose a month, quarter or financial year. April 2026 has one valid ₹1,750 UPI payment and a separate ₹500 void. Q4 of FY 2025-26 has ₹1,000 cash in March.
+
+Select **Export Excel** or **Export PDF**. When ready, download on web or open the [native share sheet](docs/ANDROID.md#check-fee-reports-on-drivingschooltest). Each export captures the whole period when the worker reads it. The file expires after 24 hours. Corrections appear in a fresh export. For reports above 25,000 payments or 16 MiB, choose a shorter period. Screen pagination stays available.
+
 ## Try payments and receipts
 
 Use the [M5 disposable walkthrough](docs/plans/M5-money-receipts.md#validation-and-acceptance) for a clean counter, synthetic logo and private login for `owner-m5@example.test`. Keep the API, worker and Redis running. On an existing checkout deploy the reviewed migration before starting M5 services. Install Chromium once before offline tests. The [bundled Noto fonts](apps/worker/assets/fonts/README.md) need no network at render time.

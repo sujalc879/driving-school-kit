@@ -15,6 +15,7 @@ export const tenantTables = [
   "payments",
   "receipt_counters",
   "receipt_files",
+  "report_exports",
   "messages",
   "audit_log",
   "enrollment_slot_changes",

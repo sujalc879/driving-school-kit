@@ -1,9 +1,10 @@
 import type { Tx } from "@ds/db";
-import type { ReceiptJob } from "@ds/shared/contract";
+import type { ReceiptJob, ReportJob } from "@ds/shared/contract";
 import { Queue } from "bullmq";
 import type { FastifyInstance } from "fastify";
 
-type Job = { schoolId: string; eventId: string } | ReceiptJob;
+type Job = { schoolId: string; eventId: string } | ReceiptJob | ReportJob;
+export type Publish = (job: Job) => Promise<void>;
 
 // Scope the list to a single transaction, including when a calendar write retries.
 // PostgreSQL remains the durable source if the process exits or Redis is down.
@@ -20,6 +21,9 @@ export async function collectJobs<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
 }
 
 export function enqueueReceipt(tx: Tx, job: ReceiptJob) {
+  batches.get(tx)?.push(job);
+}
+export function enqueueReport(tx: Tx, job: ReportJob) {
   batches.get(tx)?.push(job);
 }
 export async function enqueuePush(
@@ -55,22 +59,27 @@ export async function enqueuePush(
 
 export async function afterCommit<T>(
   work: () => Promise<{ result: T; events: Job[] }>,
-  publish: (job: Job) => Promise<void>,
+  publish: Publish,
 ) {
   const { result, events } = await work();
   const sent = await Promise.allSettled(events.map(async (event) => publish(event)));
   if (sent.some((job) => job.status === "rejected")) console.warn("Outbox enqueue deferred");
   return result;
 }
-export function publisher(app: FastifyInstance) {
+function destination(job: Job) {
+  if ("exportId" in job) return { name: "reports", task: "report.export", jobId: job.exportId };
+  if ("receiptFileId" in job)
+    return { name: "receipts", task: "receipt.render", jobId: job.receiptFileId };
+  return { name: "classroom", task: "push.send", jobId: job.eventId };
+}
+export function publisher(app: FastifyInstance): Publish {
   const queues = new Map<string, Queue>();
   app.addHook("onClose", async () => {
     await Promise.all([...queues.values()].map((queue) => queue.close()));
   });
   return async (job: Job) => {
     if (process.env.NODE_ENV === "test") return;
-    const receipt = "receiptFileId" in job;
-    const name = receipt ? "receipts" : "classroom";
+    const { name, task, jobId } = destination(job);
     let queue = queues.get(name);
     if (!queue) {
       queue = new Queue(name, {
@@ -86,8 +95,8 @@ export function publisher(app: FastifyInstance) {
       queues.set(name, queue);
     }
     try {
-      await queue.add(receipt ? "receipt.render" : "push.send", job, {
-        jobId: receipt ? job.receiptFileId : job.eventId,
+      await queue.add(task, job, {
+        jobId,
         attempts: 3,
         backoff: { type: "exponential", delay: 30000 },
         removeOnComplete: true,

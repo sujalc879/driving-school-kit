@@ -12,8 +12,8 @@ export async function trainerPhone() {
   }
   throw new Error("No free fixture phone");
 }
-export function fixture() {
-  const app = buildApp();
+export function fixture(options?: Parameters<typeof buildApp>[0]) {
+  const app = buildApp(options);
   const schoolId = randomUUID();
   let token = "";
   beforeAll(async () => {

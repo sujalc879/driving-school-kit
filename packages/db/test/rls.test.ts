@@ -14,7 +14,13 @@ import {
   withPlatform,
   withSchool,
 } from "../src/index.js";
-import { makeEnrollment, makeSchool, makeStudent, resetTestDb } from "./helpers.js";
+import {
+  makeEnrollment,
+  makeReportExport,
+  makeSchool,
+  makeStudent,
+  resetTestDb,
+} from "./helpers.js";
 import { tenantTables } from "./tables.js";
 
 const instant = new Date("2026-12-08T01:30:00Z");
@@ -26,6 +32,8 @@ let adminId: string;
 
 async function seedRlsRows(schoolId: string) {
   await withSchool(schoolId, async (tx) => {
+    const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+    await makeReportExport(tx, schoolId, owner.id);
     const trainer = await tx.user.findFirstOrThrow({ where: { role: "trainer" } });
     const enrollment = await tx.enrollment.findFirstOrThrow({ where: { trainerId: trainer.id } });
     await tx.enrollmentSlotChange.create({
@@ -148,6 +156,30 @@ it("loads checklist relations in one school transaction without pg's deprecated 
     expect(warnings).toEqual([]);
   } finally {
     process.off("warning", onWarning);
+  }
+});
+
+it("restricts export owners, file state and claim pairs", async () => {
+  const foreign = await withSchool(schoolB, (tx) =>
+    tx.user.findFirstOrThrow({ where: { role: "owner" } }),
+  );
+  await expect(
+    withSchool(schoolA, (tx) => makeReportExport(tx, schoolA, foreign.id)),
+  ).rejects.toMatchObject({ code: "P2003" });
+  const row = await withSchool(schoolA, (tx) => tx.reportExport.findFirstOrThrow());
+  for (const data of [
+    { claimId: randomUUID() },
+    { claimedAt: instant },
+    { status: "ready" },
+    { status: "expired" },
+    { status: "unknown" },
+    { period: "2026-13" },
+    { format: "xls" },
+    { deletedAt: instant },
+  ]) {
+    await expect(
+      withSchool(schoolA, (tx) => tx.reportExport.update({ where: { id: row.id }, data })),
+    ).rejects.toThrow(/check constraint|report_exports_.*_check/i);
   }
 });
 

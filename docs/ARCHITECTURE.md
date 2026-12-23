@@ -15,7 +15,7 @@ This file is the **source of truth** for what the product does. `docs/DECISIONS.
 | 5 | v1 review gaps fixed: `school_id` on every tenant table; a voided receipt is kept as a new file, never an overwrite; undo of the last lesson; capped session generation with clash handling; school holidays; ticking a lesson with no session that day. | Correctness. See ADR-014 to ADR-016. |
 | 6 | Students under 18 need guardian details and guardian consent. | India's DPDP Rules require verifiable parental consent from May 2027, and some learners are 16–17. |
 | 7 | Create actions (admission, payment) carry a `client_request_id`, so a retry on a weak mobile network can't create duplicates. | Reliability on Indian mobile networks. |
-| 8 | Login sessions, push tokens, WhatsApp connection and per-school template status get their own tables (20 tables in total). The inbox table is removed for phase 1. | Needed by the new features. |
+| 8 | Login sessions, push tokens, WhatsApp connection and per-school template status get their own tables (20 tables before report exports). The inbox table is removed for phase 1. | Needed by the new features. |
 
 ## Summary and decisions
 
@@ -88,7 +88,7 @@ flowchart LR
 
 ## Data model (PostgreSQL)
 
-There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
+There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
@@ -110,6 +110,7 @@ There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | payments | school_id, enrollment_id, amount_paise, mode (cash / upi), upi_ref, paid_on date, note, recorded_by, receipt_no, status (valid / void), void_reason, voided_at, client_request_id | Never updated except to void. Unique (school_id, receipt_no) and (school_id, client_request_id). Index (school_id, paid_on). |
 | receipt_counters | school_id, fy (e.g. `2026-27`), last_no | Gap-free numbers per school per financial year. |
 | receipt_files | school_id, payment_id, kind (original / void), pdf_key, sha256, render_status (pending / ready / failed), render_input, logo_key, claim_id, claimed_at, created_at | A void creates a **new** row and file. The original is never overwritten. |
+| report_exports | school_id, requested_by, client_request_id, view, period, format, status, created_at, claim_id, claimed_at, as_of, published_at, expires_at, deleted_at, file_key, sha256, version_id | Owner export outbox. Unique request per school. A composite foreign key enforces a requester from the same school. |
 | messages | school_id, student_id, direction (in / out), kind (template / text / system), template_name, params jsonb, body, related_type, related_id, idempotency_key (unique), wa_message_id, wa_user_id, status (queued / skipped / sent / delivered / read / failed), skip_reason, error_code, send_after | Every WhatsApp message in either direction. Outbound rows are the outbox. |
 | audit_log | school_id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at | Every create, update, void and delete on students, enrollments, class_sessions, payments, holidays and whatsapp_accounts. |
 
@@ -130,7 +131,7 @@ There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
   - If the setting is missing, the comparison is null, so **no rows are visible**: the check fails closed.
   - `app_admin` is a separate login role, used only by admin routes and by job schedulers that list schools.
   - Neither role has `BYPASSRLS`, which also keeps this working on AWS RDS.
-  - The tenant key on the root `schools` table is its primary key `id`. The other 19 tables use `school_id`.
+  - The tenant key on the root `schools` table is its primary key `id`. The other 20 tables use `school_id`.
   - Before a school is known, `auth_find_user(text)` returns the authentication fields for an exact email or phone. Its owner has a select policy on `users` limited to that transaction-local lookup value. The function restores the previous value before returning. See ADR-020.
   - A platform auth session can reference only an admin user. School sessions also require a matching school/user pair. An audit event preserves its actor ID after deletion and verifies at write time that the actor belongs to the school or is a platform admin. Automated events may have a null actor.
 - **Cross-tenant references are impossible.** Child tables use composite foreign keys, e.g. `FOREIGN KEY (school_id, enrollment_id) REFERENCES enrollments (school_id, id)`. Every parent therefore has `UNIQUE (school_id, id)`.
@@ -290,6 +291,10 @@ The last usable day ends at the following midnight in Asia/Kolkata. The API chec
 
 ### K. Fee collection report
 
+Open **Home → Fee collection**. Default to the current Kolkata month. Show all dates or months in order, including zeroes. A receipt counts once regardless of PDF availability or later student archive. Group by course ID and display current names. Keep separate Valid and Voided lists with 25 rows per page. A reversal changes the original paid period. Only the valid group contributes to any collection amount or count. Exclude private notes, UPI references, reversal reasons and student contact details.
+
+Use one consistent database snapshot per response or export. A file shows when the worker read the data. A new export includes subsequent corrections. The owner can export while the school is read-only. Generate files after commit. Local downloads require authenticated access and S3 attachments use a fresh link for at most one hour, capped by remaining file life. Access ends 24 hours after publication. Sweep expired files every minute and retry deletion on failure. Keep receipt files untouched. See ADR-028.
+
 1. The owner picks **Monthly**, **Quarterly** or **Yearly**, then the period.
 2. Periods follow the Indian financial year:
    - Q1 is Apr–Jun, Q2 Jul–Sep, Q3 Oct–Dec and Q4 Jan–Mar.
@@ -297,7 +302,7 @@ The last usable day ends at the following midnight in Asia/Kolkata. The API chec
    - Breakdown rows: by day (monthly view), or by month (quarterly and yearly views).
 3. The report shows total collected, the cash/UPI split, the number of receipts, the breakdown rows, a split by course, and the receipts list. Voided receipts are listed separately and excluded from totals.
 4. Only `valid` payments with `paid_on` inside the period count.
-5. **Export** to Excel (Summary sheet + Receipts sheet) or PDF. A `report.export` job saves the file under `schools/{school_id}/exports/` (deleted after 24 h) and returns a signed URL. The app opens the share sheet.
+5. **Export** the full period to Excel (Summary and Receipts sheets) or PDF. A `report.export` job saves the file under `schools/{school_id}/exports/`. When ready, the owner can download it on web or share it in the native app. Exports over 25,000 payments including voids or 16 MiB fail without truncation. Owners can still page through the report or export a shorter period.
 
 ```sql
 SELECT date_trunc('month', paid_on)::date AS bucket, mode,
@@ -351,7 +356,7 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 
 ### Owner (app + web)
 
-Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events. M5 adds collection tiles, payments, issuing receipts and irreversible voids. Message delivery and fee reports remain later milestones.
+Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events. M5 adds collection tiles, payments, issuing receipts and irreversible voids. M6 adds fee reports, web downloads and native sharing. Message delivery remains a later milestone.
 
 1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
 2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.
@@ -359,7 +364,7 @@ Owner lists load 25 records at a time on demand. Student search waits 300 ms aft
 4. **Trainers**: add, edit, deactivate, reset password; each trainer's schedule.
 5. **Schedule**: a day/week grid on wide screens and a day list on a phone. Move, cancel or change time for any class.
 6. **Courses**: fee, class length, editable lesson list.
-7. **Fee collection**: Monthly / Quarterly / Yearly, period picker, totals, breakdown, receipts, Export.
+7. **Fee collection** lets owners pick a month, financial quarter or financial year. Show valid totals, cash and UPI, course and time breakdowns, separate Valid and Voided lists, and Excel and PDF exports.
 8. **Settings**: school profile, logo, receipt prefix, working days, **holidays**, **WhatsApp connection**, notifications.
 
 ### Admin (web only)
@@ -378,7 +383,7 @@ Owner lists load 25 records at a time on demand. Student search waits 300 ms aft
 | Auth | Argon2id password hashes. 15-minute JWT access token. Rotating refresh token stored hashed in `auth_sessions`: httpOnly, Secure, SameSite=Lax cookie on the web; Keychain/Keystore via `expo-secure-store` in the app. Five login tries per normalized identifier and IP per 15 minutes. Other authenticated operations have a 300/min per-user limit. Web admin cookies are scoped to `/v1/admin/auth` and school cookies to `/v1/auth`. Each session expires after 30 days. A password change revokes prior sessions. Admin TOTP secrets use AES-256-GCM. See ADR-021. |
 | Secrets | AWS Secrets Manager in production; `.env` locally (never committed). Per-school Meta tokens encrypted at rest. |
 | Personal data (DPDP) | The school is the *data fiduciary* and we are its *data processor*: say so in the Terms and the data-processing agreement. Collect only what the forms need. Record consent and guardian consent. Let the owner delete a student with no payments. Have a breach-response runbook. Core DPDP obligations apply from 13 May 2027. |
-| Files | Private S3 bucket, encryption on, signed URLs (1 h). Exports deleted after 24 h. S3 versioning on the receipts prefix. |
+| Files | Private encrypted S3 bucket with versioning for receipts and exports. Signed URLs last at most one hour. Exports expire after 24 hours and cleanup removes the exact stored version. |
 | Webhooks | Verify `X-Hub-Signature-256`; respond 200 quickly; process in a job; dedupe by `wa_message_id`. |
 | Jobs | Idempotent; 3 retries with exponential back-off; dead-letter list on Admin; outbox sweeper. |
 | Push | Expo push service; remove invalid tokens; never put fee amounts in a trainer's notification. |

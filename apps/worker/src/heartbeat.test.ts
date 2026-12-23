@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
-import { registerSweep, restoreSweep } from "./receipts/queue.js";
+import { registerSweep, restoreSweep, scanOutbox } from "./receipts/queue.js";
 import { registerSchedule } from "./schedule.js";
 
 it("processes a heartbeat and registers its scheduler once", async () => {
@@ -18,13 +18,23 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await registerSweep(queue);
     await registerSweep(queue);
     expect(await queue.getJobSchedulersCount()).toBe(3);
-    const scan = vi.fn(async () => {});
+    const receipts = vi.fn(async (_at: Date) => {});
+    const reports = vi.fn(async (_at: Date) => {});
+    const scan = () => scanOutbox(receipts, reports);
     await queue.removeJobScheduler("outbox.sweep");
     expect(await queue.getJobSchedulersCount()).toBe(2);
     await restoreSweep(queue, scan);
     await restoreSweep(queue, scan);
     expect(await queue.getJobSchedulersCount()).toBe(3);
-    expect(scan).toHaveBeenCalledTimes(1);
+    expect(receipts).toHaveBeenCalledTimes(1);
+    expect(reports).toHaveBeenCalledTimes(1);
+    expect(receipts.mock.calls[0]).toEqual(reports.mock.calls[0]);
+    receipts.mockRejectedValueOnce(new Error());
+    await expect(scan()).rejects.toThrow("Outbox scan failed");
+    expect(reports).toHaveBeenCalledTimes(2);
+    reports.mockRejectedValueOnce(new Error());
+    await expect(scan()).rejects.toThrow("Outbox scan failed");
+    expect(receipts).toHaveBeenCalledTimes(3);
   } finally {
     try {
       await worker.close();

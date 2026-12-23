@@ -4,6 +4,7 @@ export * from "./class-actions.ts";
 export { emptyQuerySchema } from "./common.ts";
 export * from "./courses.ts";
 export { notFoundResponseSchema, serviceUnavailableResponseSchema } from "./errors.ts";
+export * from "./fee-reports.ts";
 export { healthResponseSchema } from "./health.ts";
 export * from "./owner.ts";
 export * from "./payments.ts";

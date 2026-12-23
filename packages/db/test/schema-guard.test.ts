@@ -196,6 +196,7 @@ it("keeps linked tenant records in the same school", async () => {
     "payments:school_id, enrollment_id:enrollments",
     "payments:school_id, recorded_by:users",
     "receipt_files:school_id, payment_id:payments",
+    "report_exports:school_id, requested_by:users",
     "messages:school_id, student_id:students",
   ];
   expect(
@@ -269,6 +270,9 @@ it("retains the validated business checks and active history and scope triggers"
       "receipt_counters_last_no_check",
       "receipt_files_ready_check",
       "receipt_files_claim_check",
+      "report_exports_request_check",
+      "report_exports_claim_check",
+      "report_exports_file_check",
       "push_events_kind_check",
       "messages_outbound_key_check",
     ]),
@@ -290,7 +294,7 @@ it("retains the validated business checks and active history and scope triggers"
   );
 });
 
-it("restricts the validated push kind check to M4 kinds and receipt failure", async () => {
+it("restricts the validated push kind check to classroom, receipt and report events", async () => {
   const { rows } = await db.query<{
     definition: string;
   }>(`SELECT pg_get_constraintdef(oid) AS definition
@@ -300,5 +304,6 @@ it("restricts the validated push kind check to M4 kinds and receipt failure", as
     "'schedule_changed'",
     "'schedule_failed'",
     "'receipt_failed'",
+    "'report_failed'",
   ]);
 });

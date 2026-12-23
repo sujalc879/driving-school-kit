@@ -1,4 +1,4 @@
-import { type Tx, withSchool } from "@ds/db";
+import { type TransactionOptions, type Tx, withSchool } from "@ds/db";
 import type { SessionIdentity } from "@ds/shared/contract";
 import { FORBIDDEN, SCHOOL_READ_ONLY } from "@ds/shared/errors";
 import { isSchoolReadOnly } from "@ds/shared/schools";
@@ -9,7 +9,7 @@ import { AppError } from "./errors.js";
 
 declare module "fastify" {
   interface FastifyRequest {
-    withSchool<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+    withSchool<T>(fn: (tx: Tx) => Promise<T>, options?: TransactionOptions): Promise<T>;
   }
   interface FastifyContextConfig {
     allowReadOnlyExport?: true;
@@ -21,13 +21,17 @@ function schoolId(session: SessionIdentity | null | undefined) {
   return session.schoolId;
 }
 
+function isExport(request: FastifyRequest) {
+  return request.method === "POST" && request.routeOptions.config.allowReadOnlyExport;
+}
+
 function isSchoolWrite(request: FastifyRequest): boolean {
   const { config } = request.routeOptions;
   return (
     !!request.session?.schoolId &&
     !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
     !config.authFlow &&
-    !config.allowReadOnlyExport
+    !isExport(request)
   );
 }
 
@@ -43,17 +47,24 @@ async function requireWritable(tx: Tx, id: string, lock: boolean) {
   }
 }
 
-export function installSchoolContext(app: FastifyInstance) {
-  const publish = publisher(app);
-  app.decorateRequest("withSchool", function <T>(this: FastifyRequest, fn: (tx: Tx) => Promise<T>) {
+export function installSchoolContext(app: FastifyInstance, publish = publisher(app)) {
+  app.decorateRequest("withSchool", function <
+    T,
+  >(this: FastifyRequest, fn: (tx: Tx) => Promise<T>, options?: TransactionOptions) {
     const id = schoolId(this.session);
-    if (!isSchoolWrite(this)) return withSchool(id, fn);
+    const write = isSchoolWrite(this);
+    // Export requests also create an outbox record on read-only schools.
+    if (!write && !isExport(this)) return withSchool(id, fn, options);
     return afterCommit(
       () =>
-        withSchool(id, async (tx) => {
-          await requireWritable(tx, id, true);
-          return collectJobs(tx, fn);
-        }),
+        withSchool(
+          id,
+          async (tx) => {
+            if (write) await requireWritable(tx, id, true);
+            return collectJobs(tx, fn);
+          },
+          options,
+        ),
       publish,
     );
   });

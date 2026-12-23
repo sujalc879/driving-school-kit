@@ -136,6 +136,7 @@ enum MessageStatus {
 }
 
 model School {
+  reportExports ReportExport[]
   slotChanges   EnrollmentSlotChange[]
   pushEvents    PushEvent[]
   id            String                 @id @default(uuid()) @db.Uuid
@@ -172,6 +173,7 @@ model School {
 }
 
 model User {
+  reportExports ReportExport[]
   slotChanges        EnrollmentSlotChange[]
   pushEvents         PushEvent[]
   id                 String                 @id @default(uuid()) @db.Uuid
@@ -482,6 +484,37 @@ model Payment {
   @@index([schoolId, recordedBy])
   @@index([schoolId, paidOn])
   @@map("payments")
+}
+
+model ReportExport {
+  id              String    @id @default(uuid()) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  requestedBy     String    @map("requested_by") @db.Uuid
+  clientRequestId String    @map("client_request_id") @db.Uuid
+  view            String
+  period          String
+  format          String
+  status          String    @default("pending")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  claimId         String?   @map("claim_id") @db.Uuid
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(6)
+  asOf            DateTime? @map("as_of") @db.Timestamptz(6)
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(6)
+  expiresAt       DateTime? @map("expires_at") @db.Timestamptz(6)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(6)
+  fileKey         String?   @unique @map("file_key")
+  sha256          String?
+  versionId       String?   @map("version_id")
+
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  requester User   @relation(fields: [schoolId, requestedBy], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, clientRequestId])
+  @@index([schoolId, requestedBy])
+  @@index([schoolId, status, createdAt])
+  @@index([schoolId, expiresAt])
+  @@map("report_exports")
 }
 
 model ReceiptCounter {

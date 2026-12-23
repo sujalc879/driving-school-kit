@@ -1,6 +1,6 @@
 import type { Download } from "@ds/shared/contract";
 import { afterEach, expect, it, vi } from "vitest";
-import { openReceipt } from "./receipt-file.native";
+import { openExport, openReceipt } from "./receipt-file.native";
 
 const native = vi.hoisted(() => ({
   create: vi.fn(),
@@ -65,4 +65,36 @@ it("uses a signed URL without credentials, removes partial files and checks the 
   await openReceipt(remote, () => active);
   expect(native.share).not.toHaveBeenCalled();
   expect(native.remove).toHaveBeenCalledTimes(2);
+});
+
+it("shares only the selected ready report", async () => {
+  const excel = { ...local, format: "xlsx", filename: "fees.xlsx" } as const;
+  await openExport(excel, () => true);
+  expect(native.share).toHaveBeenCalledWith(
+    "file:///private/test-fees.xlsx",
+    expect.objectContaining({
+      mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      UTI: "org.openxmlformats.spreadsheetml.sheet",
+    }),
+  );
+  expect(native.remove).toHaveBeenCalledOnce();
+  const pdf = { ...remote, format: "pdf", filename: "fees.pdf" } as const;
+  native.share.mockRejectedValueOnce(Error("cancelled"));
+  await expect(openExport(pdf, () => true)).rejects.toThrow("cancelled");
+  expect(native.download).toHaveBeenCalledWith(
+    remote.url,
+    expect.objectContaining({ uri: "file:///private/test-fees.pdf" }),
+  );
+  expect(native.share).toHaveBeenLastCalledWith(
+    "file:///private/test-fees.pdf",
+    expect.objectContaining({ mimeType: "application/pdf", UTI: "com.adobe.pdf" }),
+  );
+  expect(native.remove).toHaveBeenCalledTimes(2);
+  let selected = true;
+  native.download.mockImplementationOnce(async () => {
+    selected = false;
+  });
+  await openExport(pdf, () => selected);
+  expect(native.share).toHaveBeenCalledTimes(2);
+  expect(native.remove).toHaveBeenCalledTimes(3);
 });
