@@ -57,7 +57,9 @@
         "MIN_APP_VERSION",
         "STORAGE_DRIVER",
         "STORAGE_LOCAL_DIR",
-        "PUSH_DRIVER"
+        "PUSH_DRIVER",
+        "AWS_REGION",
+        "S3_BUCKET"
       ]
     },
     "@ds/api#test": {
@@ -92,7 +94,11 @@
         "TERM",
         "CI",
         "DATABASE_ADMIN_URL",
-        "PUSH_DRIVER"
+        "PUSH_DRIVER",
+        "STORAGE_DRIVER",
+        "STORAGE_LOCAL_DIR",
+        "AWS_REGION",
+        "S3_BUCKET"
       ]
     },
     "@ds/worker#test": {

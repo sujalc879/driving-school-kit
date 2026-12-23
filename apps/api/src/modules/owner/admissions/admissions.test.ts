@@ -48,6 +48,9 @@ it("admits once under retries and competing slot requests", async () => {
   const ids = admittedSchema.parse(responses[0].json());
   expect(responses[1].json()).toEqual(ids);
   await withSchool(a.schoolId, async (tx) => {
+    expect(await tx.message.findMany({ select: { templateName: true, skipReason: true } })).toEqual(
+      [{ templateName: "admission_welcome", skipReason: "no_opt_in" }],
+    );
     expect(await tx.student.count()).toBe(1);
     expect(await tx.enrollment.count()).toBe(1);
     expect(await tx.enrollmentLesson.count()).toBe(25);
@@ -61,7 +64,6 @@ it("admits once under retries and competing slot requests", async () => {
       await tx.payment.count(),
       await tx.receiptFile.count(),
       await tx.receiptCounter.count(),
-      await tx.message.count(),
     ])
       expect(count).toBe(0);
   });
@@ -254,6 +256,14 @@ it("replays deleted admissions without recreating personal data or blocking anot
   const ids = admittedSchema.parse((await admitOne(input)).json());
   const path = `students/${ids.studentId}`;
   expect((await a.call("DELETE", path)).json()).toEqual({ outcome: "deleted" });
+  expect(
+    (
+      await admitOne({
+        ...input,
+        firstPayment: { mode: "cash", amountPaise: 100, paidOn: "2027-01-04" },
+      })
+    ).json().error.code,
+  ).toBe("REQUEST_CONFLICT");
   const replay = await admitOne(input);
   expect(replay.statusCode).toBe(200);
   expect(replay.json()).toEqual(ids);
@@ -288,4 +298,84 @@ it("reassigns a clash without overbooking a short course", async () => {
     expect(await tx.classSession.count({ where: { ...where, status: "scheduled" } })).toBe(6);
     expect(await tx.classSession.count({ where: { ...where, status: "needs_attention" } })).toBe(1);
   });
+});
+
+const paidSchool = fixture();
+it("admits with or without money atomically and rejects changed financial intent", async () => {
+  const schoolId = paidSchool.schoolId;
+  const input = await setup(paidSchool);
+  input.student.whatsappOptIn = true;
+  const firstPayment = { mode: "cash" as const, amountPaise: 200000, paidOn: "2027-01-04" };
+  const post = (data: object) => paidSchool.call("POST", "admissions", data);
+  const counts = () =>
+    withSchool(schoolId, async (tx) => [
+      await tx.student.count(),
+      await tx.enrollment.count(),
+      await tx.classSession.count(),
+      await tx.payment.count(),
+      await tx.receiptCounter.count(),
+      await tx.receiptFile.count(),
+      await tx.message.count(),
+      await tx.pushEvent.count(),
+      await tx.auditLog.count({ where: { entity: "payment" } }),
+    ]);
+  await withSchool(schoolId, (tx) =>
+    tx.whatsappAccount.create({ data: { schoolId, status: "connected" } }),
+  );
+  expect(
+    (await post({ ...input, firstPayment: { ...firstPayment, amountPaise: 600001 } })).json().error
+      .code,
+  ).toBe("PAYMENT_EXCEEDS_BALANCE");
+  expect(await counts()).toEqual(Array(9).fill(0));
+  const paid = { ...input, firstPayment };
+  const [one, two] = await Promise.all([post(paid), post(paid)]);
+  expect([one.statusCode, two.statusCode].sort()).toEqual([200, 201]);
+  const ids = admittedSchema.parse(one.json());
+  expect(two.json()).toEqual(ids);
+  for (const v of [
+    input,
+    { ...paid, discountPaise: 0 },
+    { ...paid, courseId: randomUUID() },
+    { ...input, firstPayment: { ...firstPayment, mode: "upi" } },
+  ])
+    expect((await post(v)).json().error.code).toBe("REQUEST_CONFLICT");
+  expect(
+    (
+      await paidSchool.call("POST", "payments", {
+        ...firstPayment,
+        enrollmentId: ids.enrollmentId,
+        clientRequestId: input.clientRequestId,
+      })
+    ).json().error.code,
+  ).toBe("REQUEST_CONFLICT");
+  const next = {
+    ...paid,
+    clientRequestId: randomUUID(),
+    student: { ...paid.student, phone: "9999980044" },
+  };
+  expect((await post(next)).json().error.code).toBe("SLOT_TAKEN");
+  expect(await counts()).toEqual([1, 1, 7, 1, 1, 1, 1, 1, 1]);
+  const message = await withSchool(schoolId, (tx) => tx.message.findFirstOrThrow());
+  expect(message).toMatchObject({
+    templateName: "admission_receipt",
+    relatedType: "m5_payment",
+    status: "queued",
+    params: { balance: "₹4,000" },
+  });
+  expect((await paidSchool.call("GET", `students/${ids.studentId}`)).json().balancePaise).toBe(
+    400000,
+  );
+  expect((await paidSchool.call("GET", "students")).json().items[0].balancePaise).toBe(400000);
+  expect(
+    (await paidSchool.call("POST", `payments/${message.relatedId}/void`, { reason: "Mistake" }))
+      .statusCode,
+  ).toBe(200);
+  expect((await post(paid)).json()).toEqual(ids);
+  expect(await withSchool(schoolId, (tx) => tx.message.findMany())).toMatchObject([
+    { status: "skipped", skipReason: "payment_voided" },
+  ]);
+  const unpaid = { ...next, firstPayment: undefined, slotStart: "08:00" };
+  expect((await post(unpaid)).statusCode).toBe(201);
+  expect((await post({ ...unpaid, firstPayment })).json().error.code).toBe("REQUEST_CONFLICT");
+  expect(await counts()).toEqual([2, 2, 14, 1, 1, 2, 2, 2, 2]);
 });

@@ -42,7 +42,12 @@ it("marks absence once, refills and never sends an absence message", async () =>
   expect(list.sessions).toHaveLength(4);
   expect(list.lessons.every((l: { completedAt: string | null }) => !l.completedAt)).toBe(true);
   await withSchool(schoolId, async (tx) => {
-    expect(await tx.message.count({ where: { studentId: r.studentId } })).toBe(0);
+    expect(
+      await tx.message.findMany({
+        where: { studentId: r.studentId },
+        select: { templateName: true },
+      }),
+    ).toEqual([{ templateName: "admission_welcome" }]);
     expect(
       await tx.pushEvent.count({ where: { recipientId: r.trainerId, kind: "schedule_changed" } }),
     ).toBe(0);
@@ -115,7 +120,12 @@ it("changes only eligible intervals and rejects stale saves", async () => {
       cancelCause: "trainer_unavailable",
       status: "cancelled",
     });
-    expect(await tx.message.count({ where: { studentId: r.studentId } })).toBe(0);
+    expect(
+      await tx.message.findMany({
+        where: { studentId: r.studentId },
+        select: { templateName: true },
+      }),
+    ).toEqual([{ templateName: "admission_welcome" }]);
   });
   const move = {
     ...fourth.move,

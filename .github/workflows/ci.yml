@@ -56,6 +56,7 @@ jobs:
       - name: Create database roles
         run: PGPASSWORD=postgres psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f docker/postgres/init/01-roles.sql
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ds/worker exec playwright install --with-deps chromium
       - run: pnpm db:generate
       - run: pnpm db:migrate -- --test
       - name: Verify with a fresh test encryption key

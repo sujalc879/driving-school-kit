@@ -1,23 +1,8 @@
-import type { Enrollment, Student, Tx } from "@ds/db";
-import { dateOnly, formatINR, isMinor, istDate } from "@ds/shared";
+import type { Enrollment, Tx } from "@ds/db";
+import { formatINR } from "@ds/shared";
 import { isSchoolReadOnly } from "@ds/shared/schools";
+import { skipReason } from "../messages/gate.js";
 
-export function skipReason(
-  student: Student,
-  admission: Date,
-  connected: boolean,
-  writable: boolean,
-) {
-  if (!writable) return "school_read_only";
-  if (student.optedOutAt) return "opted_out";
-  if (!student.whatsappOptIn) return "no_opt_in";
-  if (
-    isMinor(dateOnly(student.dob), istDate(admission)) &&
-    !(student.guardianName && student.guardianPhoneE164 && student.guardianConsentAt)
-  )
-    return "guardian_consent_required";
-  return connected ? null : "whatsapp_not_connected";
-}
 export async function recordMessages(
   tx: Tx,
   e: Enrollment,

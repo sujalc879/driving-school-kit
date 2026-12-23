@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { useClassActions } from "../../../src/api/hooks/class-actions";
 import { useOwner, useRows, useSettings, useWrite } from "../../../src/api/hooks/owner";
+import { useOnline } from "../../../src/api/hooks/payments";
 import { StudentForm } from "../../../src/owner/student-form";
 import { Choices, More, OwnerPage, State, ui } from "../../../src/owner/ui";
 import { Button, Notice, styles } from "../../../src/ui/forms";
@@ -90,7 +91,7 @@ function Profile({ student: s, today }: { student: StudentDetail; today: string 
         </View>
       </View>
       {s.enrollments.map((e) => (
-        <Enrollment key={e.id} enrollment={e} />
+        <Enrollment key={e.id} enrollment={e} archived={!!s.archivedAt} />
       ))}
       {!s.archivedAt &&
         (confirm ? (
@@ -125,7 +126,14 @@ function Profile({ student: s, today }: { student: StudentDetail; today: string 
     </>
   );
 }
-function Enrollment({ enrollment: e }: { enrollment: StudentDetail["enrollments"][number] }) {
+function Enrollment({
+  enrollment: e,
+  archived,
+}: {
+  enrollment: StudentDetail["enrollments"][number];
+  archived: boolean;
+}) {
+  const online = useOnline();
   const router = useRouter(),
     action = useWrite();
   const [expanded, setExpanded] = useState(false),
@@ -147,6 +155,31 @@ function Enrollment({ enrollment: e }: { enrollment: StudentDetail["enrollments"
         From {formatDate(e.startDate)} · Fee {formatINR(e.feePaise)} · Discount{" "}
         {formatINR(e.discountPaise)}
       </Text>
+      <Text style={ui.total}>{formatINR(e.balancePaise)} due</Text>
+      <View style={styles.row}>
+        {!archived && e.status !== "cancelled" && e.balancePaise > 0 && (
+          <Button
+            label="Record payment"
+            disabled={data?.readOnly || !online}
+            onPress={() =>
+              router.push({
+                pathname: "/(owner)/payments/[enrollmentId]",
+                params: { enrollmentId: e.id, record: "yes" },
+              })
+            }
+          />
+        )}
+        <Button
+          secondary
+          label="Payments and receipts"
+          onPress={() =>
+            router.push({
+              pathname: "/(owner)/payments/[enrollmentId]",
+              params: { enrollmentId: e.id },
+            })
+          }
+        />
+      </View>
       <Text style={styles.label}>
         {e.lessons.filter((l) => l.completedAt).length} of {e.lessons.length} lessons completed
       </Text>

@@ -24,7 +24,7 @@ export async function admissionsRoutes(app: FastifyInstance) {
         return reply.code(created ? 201 : 200).send(ids);
       } catch (error) {
         if (!isClientRequestConflict(error)) throw error;
-        const original = await req.withSchool((tx) => lookup(tx, req.body.clientRequestId));
+        const original = await req.withSchool((tx) => lookup(tx, req.body));
         if (!original) throw error;
         return reply.code(200).send(original);
       }

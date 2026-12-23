@@ -208,6 +208,20 @@ Prisma 7.10.1 can submit several independent relation reads together even for a 
 
 PostgreSQL still executes statements in order on one connection. Continue awaiting tenant setup, locks and dependent operations individually. Keep the real two-school relation test and recheck pipelining, rollback and isolation before changing driver major versions.
 
+## ADR-027 · Preserve the receipt as issued and replay the same financial intent
+
+**Status** Accepted · 2026-12-22
+
+Owners can record cash and UPI for an active or completed enrollment until the student is archived. Accept past dates through the current Kolkata day. Use the paid date for both the financial year and collection period. A prefix change leaves the school and year counter intact. After archive, preserve collections and permit corrections by void. Exclude archived and cancelled enrollments from Home outstanding.
+
+Keep the two-ID admission response. Reuse the admission UUID for its optional first payment and issue separate UUIDs for subsequent payments. The enrollment and payment constraints are independent. On replay compare the payment origin, enrollment, amount, mode, date, optional reference and note. For a paid admission also compare the copied discount and course. Reject changes, including addition or omission of a first payment. Keep the original submission in the open form through an uncertain outcome. Only the owner triggers a retry.
+
+A delayed render needs the same branding, names and figures that applied when the owner recorded payment. Store versioned immutable inputs and retain their logo. Calculate live balances from valid payments. Repeating a void with the same reason returns its existing file. A VOID copy records the original amounts and the reason and time of reversal. Leave unverifiable legacy inputs unavailable.
+
+Use a claim UUID and time to fence each render attempt. Publish bytes with file ID, input digest and content digest atomically. On recovery validate an already published file against all three before adopting it. Sign only the inspected S3 version for one hour. A retained failed job is reconciled only against an unchanged pending claim. Record one owner-only fake alert after three attempts with exponential backoff starting at 30 seconds.
+
+M5 writes consent-gated inspection rows only. Future senders must exclude historical M4 and M5 rows. Revisit this boundary when delivery is implemented and review retention before enabling real schools.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

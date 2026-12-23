@@ -15,6 +15,10 @@
     "zod": "^4.1.0",
     "@ds/db": "workspace:*",
     "@ds/shared": "workspace:*",
-    "@ds/integrations": "workspace:*"
+    "@ds/integrations": "workspace:*",
+    "playwright": "^1.66.1"
+  },
+  "devDependencies": {
+    "pdf-parse": "^2.4.5"
   }
 }

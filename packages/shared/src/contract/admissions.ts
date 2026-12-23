@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateSchema, paiseSchema } from "./owner.ts";
+import { paymentFieldsSchema } from "./payments.ts";
 import { studentInputSchema } from "./students.ts";
 export const slotQuerySchema = z.strictObject({
   trainerId: z.uuid(),
@@ -15,6 +16,7 @@ export const admissionSchema = slotQuerySchema.extend({
   clientRequestId: z.uuid(),
   student: studentInputSchema,
   slotStart: time,
+  firstPayment: paymentFieldsSchema.optional(),
   discountPaise: paiseSchema.default(0),
 });
 export const admittedSchema = z.strictObject({ studentId: z.uuid(), enrollmentId: z.uuid() });

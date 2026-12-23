@@ -503,6 +503,10 @@ model ReceiptFile {
   schoolId     String       @map("school_id") @db.Uuid
   paymentId    String       @map("payment_id") @db.Uuid
   kind         ReceiptKind
+  renderInput  Json?        @map("render_input")
+  logoKey      String?      @map("logo_key")
+  claimId      String?      @map("claim_id") @db.Uuid
+  claimedAt    DateTime?    @map("claimed_at") @db.Timestamptz(6)
   pdfKey       String?      @unique @map("pdf_key")
   sha256       String?
   renderStatus RenderStatus @default(pending) @map("render_status")
@@ -514,6 +518,7 @@ model ReceiptFile {
   @@unique([schoolId, id])
   @@unique([schoolId, paymentId, kind])
   @@index([schoolId, renderStatus, createdAt])
+  @@index([schoolId, logoKey])
   @@map("receipt_files")
 }
 

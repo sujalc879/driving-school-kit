@@ -63,3 +63,7 @@ export async function replaceLogo(tx: Tx, key: string | null, who: Actor) {
   }
   return old;
 }
+export async function logoInUse(tx: Tx, key: string) {
+  if ((await logoKey(tx)) === key) return true;
+  return !!(await tx.receiptFile.findFirst({ where: { logoKey: key }, select: { id: true } }));
+}

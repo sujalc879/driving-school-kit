@@ -13,6 +13,7 @@ import { healthRoutes } from "./modules/health/routes.js";
 import { admissionsRoutes } from "./modules/owner/admissions/routes.js";
 import { coursesRoutes } from "./modules/owner/courses/routes.js";
 import { holidaysRoutes } from "./modules/owner/holidays/routes.js";
+import { paymentRoutes } from "./modules/owner/payments/routes.js";
 import { scheduleRoutes } from "./modules/owner/schedule/routes.js";
 import { ownerSchoolProfileRoutes } from "./modules/owner/school-profile/routes.js";
 import { settingsRoutes } from "./modules/owner/settings/routes.js";
@@ -63,6 +64,7 @@ export function buildApp() {
   app.register(adminSchoolsRoutes);
   app.register(ownerSchoolProfileRoutes);
   app.register(admissionsRoutes);
+  app.register(paymentRoutes);
   app.register(studentsRoutes);
   app.register(holidaysRoutes);
   app.register(scheduleRoutes);

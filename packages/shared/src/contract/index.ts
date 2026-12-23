@@ -6,6 +6,7 @@ export * from "./courses.ts";
 export { notFoundResponseSchema, serviceUnavailableResponseSchema } from "./errors.ts";
 export { healthResponseSchema } from "./health.ts";
 export * from "./owner.ts";
+export * from "./payments.ts";
 export * from "./schedule.ts";
 export * from "./schools.ts";
 export * from "./settings.ts";

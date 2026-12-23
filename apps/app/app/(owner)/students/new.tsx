@@ -13,18 +13,22 @@ import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { ApiError } from "../../../src/api/client";
-import { useOwner, useRows, useSettings, useWrite } from "../../../src/api/hooks/owner";
+import { useOwner, useRows, useSettings } from "../../../src/api/hooks/owner";
+import { useFinancialWrite } from "../../../src/api/hooks/payments";
+import { PaymentFields, usePaymentFields } from "../../../src/owner/payment-fields";
 import { StudentForm } from "../../../src/owner/student-form";
 import { Choice, Choices, More, OwnerPage, State, ui } from "../../../src/owner/ui";
 import { Notice, styles } from "../../../src/ui/forms";
 export default function NewStudent() {
   const s = useSettings();
-  return <OwnerPage title="Add student">{s.data && <Admission today={s.data.today} />}</OwnerPage>;
+  return (
+    <OwnerPage title="Add student">
+      {s.data && <Admission today={s.data.today} readOnly={s.data.readOnly} />}
+    </OwnerPage>
+  );
 }
-function Admission({ today }: { today: string }) {
-  const router = useRouter(),
-    action = useWrite();
+function Admission({ today, readOnly }: { today: string; readOnly: boolean }) {
+  const router = useRouter();
   const courses = useRows("courses", coursesSchema),
     trainers = useRows("trainers", trainersSchema);
   const [clientRequestId] = useState(() => randomUUID());
@@ -48,38 +52,39 @@ function Admission({ today }: { today: string }) {
     discountPaise = -1;
   }
   const due = course && discountPaise >= 0 ? course.feePaise - discountPaise : -1;
-  const [uncertain, setUncertain] = useState<Submission>();
-  async function submit(input: Submission) {
-    try {
-      const ids = await action.send("POST", "admissions", input, admittedSchema);
-      if (ids)
-        router.replace({ pathname: "/(owner)/students/[id]", params: { id: ids.studentId } });
-    } catch (err) {
-      if (!(err instanceof ApiError) || err.status >= 500 || err.status === 408) {
-        setUncertain(input);
+  const [withPayment, setPayment] = useState(false);
+  const payment = usePaymentFields(today, due);
+  const action = useFinancialWrite<Submission, ReturnType<typeof admittedSchema.parse>>(
+    "admissions",
+    admittedSchema,
+    readOnly,
+    (ids) => {
+      if (withPayment) {
+        router.replace({
+          pathname: "/(owner)/payments/[enrollmentId]",
+          params: { enrollmentId: ids.enrollmentId },
+        });
       } else {
-        setUncertain(undefined);
-        if (err.code === "SLOT_TAKEN") {
-          setSlot("");
-          await slots.refetch();
-        }
+        router.replace({ pathname: "/(owner)/students/[id]", params: { id: ids.studentId } });
       }
-      throw err;
-    }
-  }
+    },
+    (error) => {
+      if (error.code === "SLOT_TAKEN") setSlot("");
+    },
+  );
   function save(student: StudentInput) {
-    return action.run(async () => {
+    return action.submit(async () => {
       if (!ready) throw new Error("Choose a course, trainer and valid start date.");
       if (due < 0) throw new Error("Enter a valid discount up to the course fee.");
       if (!available.includes(slotStart)) throw new Error("Choose a free daily time.");
-      const input = admissionSchema.parse({
+      return admissionSchema.parse({
         ...query,
         student,
         slotStart,
         discountPaise,
         clientRequestId,
+        ...(withPayment ? { firstPayment: await payment.build() } : {}),
       });
-      await submit(input);
     });
   }
   return (
@@ -88,7 +93,8 @@ function Admission({ today }: { today: string }) {
       pending={action.pending}
       error={action.error}
       save={save}
-      retry={uncertain ? () => action.run(() => submit(uncertain)) : undefined}
+      retry={action.retry}
+      disabled={action.disabled}
     >
       <View style={styles.card}>
         <State query={courses} />
@@ -194,6 +200,17 @@ function Admission({ today }: { today: string }) {
           </>
         )}
       </View>
+      {(withPayment || due > 0) && (
+        <View style={styles.card}>
+          <Choice
+            label="Record first payment"
+            selected={withPayment}
+            disabled={action.pending || readOnly}
+            onPress={() => setPayment(!withPayment)}
+          />
+          {withPayment && <PaymentFields input={payment} pending={action.pending} />}
+        </View>
+      )}
     </StudentForm>
   );
 }

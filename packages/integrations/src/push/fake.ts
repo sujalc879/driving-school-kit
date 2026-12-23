@@ -1,7 +1,7 @@
 export type Push = {
   eventId: string;
   recipientId: string;
-  kind: "schedule_changed" | "new_student" | "schedule_failed";
+  kind: "schedule_changed" | "new_student" | "schedule_failed" | "receipt_failed";
 };
 export interface PushDriver {
   send(event: Push): Promise<void>;

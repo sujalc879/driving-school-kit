@@ -11,6 +11,7 @@ type Props = {
   today: string;
   initial?: StudentDetail;
   pending: boolean;
+  disabled?: boolean;
   error: string;
   retry?: () => Promise<void>;
   save: (input: StudentInput) => Promise<void>;
@@ -19,6 +20,7 @@ export function StudentForm({
   initial,
   today,
   pending,
+  disabled,
   error,
   retry,
   save,
@@ -56,7 +58,7 @@ export function StudentForm({
         </Text>
         <Notice message={error} />
         <Button
-          disabled={pending}
+          disabled={pending || disabled}
           label={pending ? "Checking…" : "Retry admission"}
           onPress={retry}
         />
@@ -118,7 +120,7 @@ export function StudentForm({
         message={Object.keys(errors).length ? "Check the highlighted student details." : error}
       />
       <Button
-        disabled={pending}
+        disabled={pending || disabled}
         label={pending ? "Saving…" : "Save"}
         onPress={handleSubmit((s) =>
           save(

@@ -1,8 +1,9 @@
-import { generateSessions, withPlatform, withSchool } from "@ds/db";
+import { generateSessions, withSchool } from "@ds/db";
 import { isSchoolReadOnly } from "@ds/shared/schools";
 import { now, today } from "@ds/shared/time";
 import { type JobsOptions, Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { eachSchool, page, pages } from "./paging.js";
 import { claimable, pushSchema, recordPush } from "./push.js";
 
 const schema = z.strictObject({ schoolId: z.uuid(), enrollmentId: z.uuid() });
@@ -50,27 +51,6 @@ export async function generateForEnrollment({ schoolId, enrollmentId }: Job) {
     });
     if (active) return generateSessions(tx, enrollmentId, "regenerate", null, at);
   });
-}
-async function pages(
-  read: (cursor?: string) => Promise<{ id: string }[]>,
-  visit: (id: string) => Promise<void>,
-) {
-  let cursor: string | undefined;
-  for (;;) {
-    const rows = await read(cursor);
-    for (const row of rows) await visit(row.id);
-    if (rows.length < 100) return;
-    cursor = rows.at(-1)?.id;
-  }
-}
-const page = (gt?: string) => ({
-  where: { id: { gt } },
-  take: 100,
-  orderBy: { id: "asc" as const },
-  select: { id: true },
-});
-async function eachSchool(visit: (schoolId: string) => Promise<void>) {
-  await pages((cursor) => withPlatform((tx) => tx.school.findMany(page(cursor))), visit);
 }
 export async function recoverPushes(queue: RecoveryQueue) {
   await eachSchool(async (schoolId) => {
@@ -127,7 +107,7 @@ export async function scheduleNightly(queue: Sink) {
             where: { id: { gt: cursor }, status: "active" },
           }),
         ),
-      async (enrollmentId) => {
+      async ({ id: enrollmentId }) => {
         await queue.add(
           "schedule.generate",
           { schoolId, enrollmentId },

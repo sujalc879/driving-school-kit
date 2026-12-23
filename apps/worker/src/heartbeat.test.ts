@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
+import { registerSweep, restoreSweep } from "./receipts/queue.js";
 import { registerSchedule } from "./schedule.js";
 
 it("processes a heartbeat and registers its scheduler once", async () => {
@@ -14,6 +15,16 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await registerSchedule(queue);
     await registerSchedule(queue);
     expect(await queue.getJobSchedulersCount()).toBe(2);
+    await registerSweep(queue);
+    await registerSweep(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(3);
+    const scan = vi.fn(async () => {});
+    await queue.removeJobScheduler("outbox.sweep");
+    expect(await queue.getJobSchedulersCount()).toBe(2);
+    await restoreSweep(queue, scan);
+    await restoreSweep(queue, scan);
+    expect(await queue.getJobSchedulersCount()).toBe(3);
+    expect(scan).toHaveBeenCalledTimes(1);
   } finally {
     try {
       await worker.close();
