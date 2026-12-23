@@ -27,8 +27,11 @@ The proof is a ₹2,000 cash payment for Ravi, a readable branded receipt number
 - [x] (2026-12-23 19:42 IST) Step 8. Reviewed historical files. Added regression checks in apps/api/src/modules/owner/payments/payments.test.ts and apps/app/src/owner/payments.test.ts. Corrected queries.ts in the API and apps/app/src/owner/payment-form.tsx. All 10 payment API, 7 payment screen and 9 storage tests passed.
 - [x] (2026-12-23 19:43 IST) Step 8 complete. Updated README.md, docs/{ANDROID,ARCHITECTURE,DECISIONS}.md, docs/plans/M5-money-receipts.md and .github/workflows/ci.yml across the implementation. Ran pnpm install --frozen-lockfile, pnpm build and pnpm verify. All 239 tests passed. Reviewed 48 tracked and 46 new files, including assets. git diff --check and new source whitespace checks passed. The handoff was uncommitted.
 - [x] (2026-12-23 19:49 IST) The owner authorized the M5 commit, push, PR and merge after green checks. Confirmed main at 06bfd47, healthy services and all three driving_school_test URLs. Repeated pnpm verify with 239 passing tests.
+- [x] (2026-12-23 19:52 IST) Published dfe440a and opened PR #7. Fixed the Linux PDF extraction assertion in apps/worker/src/receipts/pdf.test.ts. Rechecked the exact CI extraction, all four Chromium tests and all 239 tests locally.
 
 ## Surprises & Discoveries
+
+2026-12-23 19:52 IST. GitHub Actions run 51354347648 extracted the long receipt heading as “UPI REF ERENCE”. Other letter-spaced headings also contained extra spaces. All reference characters, figures and words were present. The test now uses its existing compact text for that heading and still verifies the full reference, single page, balance, amount and words.
 
 2026-12-23 19:42 IST. The new legacy API test reproduced missingInputs=false on a ready original without a snapshot. This could promise a VOID PDF the worker cannot produce. It returned true after the fix.
 
@@ -87,6 +90,8 @@ The M3 admission response is a strict two-ID object. Several M3/M4 tests count a
 **Delivery boundary.** Follow flows A–C for outbox rows. Record one welcome or receipt message per successful action, using the consent gate and an M5-only source marker. M7 owns actual delivery and resend. Its dispatcher must explicitly exclude historical M4 and M5 inspection rows. The M5 sweeper recovers receipt renders and retains M4 fake push recovery. Future message delivery and report exports join when their handlers exist. Use the worker instruction of three attempts total with 30 s exponential backoff, consistent with M4. Record an owner-only fake alert for terminal receipt failure.
 
 ## Outcomes & Retrospective
+
+2026-12-23 19:52 IST. The CI follow-up changed only a test and this plan. Receipt output is unchanged. Check the [PR checks](https://github.com/sujalc879/driving-school-kit/pull/7/checks) for the latest run.
 
 2026-12-23 19:43 IST. All eight steps passed on m5-money-receipts at 06bfd47. The frozen-lockfile install, the six builds including web export, Biome checks on 257 files, all six typechecks and 239 tests passed. Both walkthroughs completed independently. The earlier Metro peer warning did not prevent either client from working. Prisma reset was omitted because fresh consent was unavailable. The clean six-migration deploy and M4 upgrade succeeded on independent disposable pairs. S3 used injected fakes. Live cloud setup, message delivery and recipient testing are outside this milestone.
 

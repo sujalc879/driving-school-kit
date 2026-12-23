@@ -110,7 +110,8 @@ it("fits long names, UPI reference, address and crore amounts with paise on A4",
   const compact = text.replaceAll(" ", "");
   for (const letter of "MRCVU") expect(compact).toContain(letter.repeat(120));
   expect(compact).toContain("K".repeat(500));
-  expect(text).toContain("UPI REFERENCE");
+  // Linux PDF extraction may insert spaces inside letter-spaced headings.
+  expect(compact).toContain("UPIREFERENCE");
   expect(text).toContain("₹2,14,74,836.47");
   expect(text).toContain("Two Crore Fourteen Lakh");
   expect(text).toContain("Forty Seven Paise Only");
