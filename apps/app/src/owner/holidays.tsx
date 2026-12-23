@@ -77,7 +77,7 @@ export function Holidays({ today }: { today: string }) {
           }),
         )}
       />
-      {edit && <Button secondary label="Cancel" onPress={clear} />}
+      {!!edit && <Button secondary label="Cancel" onPress={clear} />}
     </View>
   );
 }

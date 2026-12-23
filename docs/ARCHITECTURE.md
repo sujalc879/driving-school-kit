@@ -109,7 +109,7 @@ There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | school_holidays | school_id, date, reason | Unique (school_id, date). Generation skips these dates. |
 | payments | school_id, enrollment_id, amount_paise, mode (cash / upi), upi_ref, paid_on date, note, recorded_by, receipt_no, status (valid / void), void_reason, voided_at, client_request_id | Never updated except to void. Unique (school_id, receipt_no) and (school_id, client_request_id). Index (school_id, paid_on). |
 | receipt_counters | school_id, fy (e.g. `2026-27`), last_no | Gap-free numbers per school per financial year. |
-| receipt_files | school_id, payment_id, kind (original / void), pdf_key, sha256, render_status (pending / ready / failed), created_at | A void creates a **new** row and file. The original is never overwritten. |
+| receipt_files | school_id, payment_id, kind (original / void), pdf_key, sha256, render_status (pending / ready / failed), render_input, logo_key, claim_id, claimed_at, created_at | A void creates a **new** row and file. The original is never overwritten. |
 | messages | school_id, student_id, direction (in / out), kind (template / text / system), template_name, params jsonb, body, related_type, related_id, idempotency_key (unique), wa_message_id, wa_user_id, status (queued / skipped / sent / delivered / read / failed), skip_reason, error_code, send_after | Every WhatsApp message in either direction. Outbound rows are the outbox. |
 | audit_log | school_id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at | Every create, update, void and delete on students, enrollments, class_sessions, payments, holidays and whatsapp_accounts. |
 
@@ -130,7 +130,7 @@ There are 20 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
   - If the setting is missing, the comparison is null, so **no rows are visible**: the check fails closed.
   - `app_admin` is a separate login role, used only by admin routes and by job schedulers that list schools.
   - Neither role has `BYPASSRLS`, which also keeps this working on AWS RDS.
-  - The tenant key on the root `schools` table is its primary key `id`. The other 17 tables use `school_id`.
+  - The tenant key on the root `schools` table is its primary key `id`. The other 19 tables use `school_id`.
   - Before a school is known, `auth_find_user(text)` returns the authentication fields for an exact email or phone. Its owner has a select policy on `users` limited to that transaction-local lookup value. The function restores the previous value before returning. See ADR-020.
   - A platform auth session can reference only an admin user. School sessions also require a matching school/user pair. An audit event preserves its actor ID after deletion and verifies at write time that the actor belongs to the school or is a platform admin. Automated events may have a null actor.
 - **Cross-tenant references are impossible.** Child tables use composite foreign keys, e.g. `FOREIGN KEY (school_id, enrollment_id) REFERENCES enrollments (school_id, id)`. Every parent therefore has `UNIQUE (school_id, id)`.
@@ -164,7 +164,9 @@ On student edits, changing the normalized student phone clears WhatsApp permissi
 
 ### A. Admission with first payment
 
-M3 implements admission without payment or outbound events. Its owner form uses the server's Kolkata date to require a date of birth and, through age 17, a guardian name, phone and consent even without WhatsApp opt-in. A school-scoped `clientRequestId` returns the same student and enrollment IDs on retry (201 for creation, 200 for replay). On an uncertain result, the open form retries the exact in-memory submission and UUID even if refreshed availability no longer lists that slot. Course fee, class length and ordered titles are copied at admission. Changes to the course apply to future admissions. Before permanent deletion, the school's audit log retains the request UUID and original response IDs only. A delayed retry returns those IDs without restoring the deleted records. The remaining payment and delivery steps below describe later milestones.
+M3 implements admission without payment or outbound events. Its owner form uses the server's Kolkata date to require a date of birth and, through age 17, a guardian name, phone and consent even without WhatsApp opt-in. A school-scoped `clientRequestId` returns the same student and enrollment IDs on retry (201 for creation, 200 for replay). On an uncertain result, the open form retries the exact in-memory submission and UUID even if refreshed availability no longer lists that slot. Course fee, class length and ordered titles are copied at admission. Changes to the course apply to future admissions. Before permanent deletion, the school's audit log retains the request UUID and original response IDs only. A delayed retry returns those IDs without restoring the deleted records. M5 adds optional first payment and its receipt inside the admission transaction. The trainer assignment stays free of financial details.
+
+M5 creates exactly one consent-gated inspection record per admission or later payment. Paid actions use `m5_payment` and unpaid admissions use `m5_admission`. Queued means delivery is disabled. Skipped rows keep the reason. Actual sending, status handling and resend in steps 5–6 below belong to M7. A future dispatcher must exclude historical `m4_tick`, `m5_payment` and `m5_admission` records.
 
 1. The owner fills one form: student details, DOB, the WhatsApp consent checkbox, course (fee and lesson count fill in; a discount can be entered), trainer, start date and daily slot.
    - For a student under 18, guardian name, guardian phone and a guardian-consent checkbox are also required.
@@ -183,12 +185,20 @@ M3 implements admission without payment or outbound events. Its owner form uses 
 
 ### B. Later payment
 
-The owner taps **Record payment**. The screen shows total fee, paid so far and balance. Steps 2–7 of flow A then run with `payment_receipt`.
+The owner opens **Students → student profile → Record payment**. The screen shows fee, discount, paid and due. Record cash or UPI, optionally with a UPI reference and a private note. The default is today in Kolkata. Earlier dates are valid. Reject future dates, non-positive amounts and anything above the live balance. Hold the school and enrollment locks in that order and use the payment date for the FY. Prefix changes take effect on subsequent receipts without restarting numbering. Active and completed enrollments are payable until archive.
+
+An exact replay of the same UUID returns 200 and the original identifiers even after settlement or void. Changed terms, origin or enrollment return 409. The optional first payment shares the admission UUID. A retry cannot change its presence, course or discount. The owner retries an uncertain submission explicitly from the same open form. Reconnecting never initiates a payment.
+
+Home sums valid payments for the day and month to date by paid date, including historical payments for archived students. Outstanding sums the live balance of each active or completed enrollment for unarchived students exactly once. A void removes the amount from its original collection period.
+
+At issue time save the school, address, private logo reference, student, course and totals after this payment. Keep referenced logos through Settings changes. The PDF excludes private notes. An owner can download a ready original or VOID PDF from **Payments and receipts** on the web or open the native share sheet. Read-only schools retain access. The local driver returns a bounded private file. S3 uses a one-hour attachment URL for the exact verified version. Legacy pending files without verified inputs display **Historical receipt unavailable**. A ready original stays downloadable. If the original inputs are missing, warn the owner before reversal that the VOID PDF cannot be printed.
+
+The `receipts` queue runs `receipt.render` after commit. Claim pending inputs by token and timestamp and perform rendering and storage outside the transaction. Publish once with identity and content digests. On retry adopt only verified bytes. An older attempt cannot finalize a newer claim. The worker scans at startup and every minute, recovering missing jobs and claims older than two minutes. It restores the scheduler after Redis loss. After three attempts with exponential backoff starting at 30 seconds, retain the failed job and record an owner-only fake alert. See ADR-027.
 
 ### C. Void a wrong receipt
 
-1. The owner taps **Void** and enters a reason. The payment becomes `void`, the balance is recalculated, and an audit row is written.
-2. A new `receipt_files` row (`kind = void`) is rendered with a VOID watermark and saved as `…/{receipt_no}-void.pdf`. The original file and hash stay untouched. Nothing is sent to the student by default.
+1. The owner taps **Void** and enters a reason. The payment becomes `void`, the balance is recalculated, and an audit row is written. This irreversible correction is also available after archive. A matching repeat returns the same VOID file. A different reason is refused. Skip any queued M5 receipt inspection record.
+2. A new `receipt_files` row (`kind = void`) is rendered with a VOID watermark and saved as `…/{receipt_no}-void.pdf`. The original file and hash stay untouched. The copy shows the original figures, reversal time and reason, even if the original had yet to render. Nothing is sent to the student by default.
 3. The owner records the correct payment, which gets a new number.
 
 ### D. Daily schedule
@@ -341,7 +351,7 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 
 ### Owner (app + web)
 
-Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events.
+Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events. M5 adds collection tiles, payments, issuing receipts and irreversible voids. Message delivery and fee reports remain later milestones.
 
 1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
 2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.

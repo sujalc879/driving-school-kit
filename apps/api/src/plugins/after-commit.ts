@@ -1,14 +1,15 @@
 import type { Tx } from "@ds/db";
+import type { ReceiptJob } from "@ds/shared/contract";
 import { Queue } from "bullmq";
 import type { FastifyInstance } from "fastify";
 
-type Job = { schoolId: string; eventId: string };
+type Job = { schoolId: string; eventId: string } | ReceiptJob;
 
 // Scope the list to a single transaction, including when a calendar write retries.
 // PostgreSQL remains the durable source if the process exits or Redis is down.
 const batches = new WeakMap<Tx, Job[]>();
 
-export async function collectPushes<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
+export async function collectJobs<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
   const events: Job[] = [];
   batches.set(tx, events);
   try {
@@ -18,6 +19,9 @@ export async function collectPushes<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
   }
 }
 
+export function enqueueReceipt(tx: Tx, job: ReceiptJob) {
+  batches.get(tx)?.push(job);
+}
 export async function enqueuePush(
   tx: Tx,
   sourceId: string,
@@ -55,18 +59,21 @@ export async function afterCommit<T>(
 ) {
   const { result, events } = await work();
   const sent = await Promise.allSettled(events.map(async (event) => publish(event)));
-  if (sent.some((job) => job.status === "rejected")) console.warn("Push enqueue deferred");
+  if (sent.some((job) => job.status === "rejected")) console.warn("Outbox enqueue deferred");
   return result;
 }
 export function publisher(app: FastifyInstance) {
-  let queue: Queue | undefined;
+  const queues = new Map<string, Queue>();
   app.addHook("onClose", async () => {
-    await queue?.close();
+    await Promise.all([...queues.values()].map((queue) => queue.close()));
   });
   return async (job: Job) => {
     if (process.env.NODE_ENV === "test") return;
+    const receipt = "receiptFileId" in job;
+    const name = receipt ? "receipts" : "classroom";
+    let queue = queues.get(name);
     if (!queue) {
-      queue = new Queue("classroom", {
+      queue = new Queue(name, {
         connection: {
           url: process.env.REDIS_URL,
           connectTimeout: 2000,
@@ -75,21 +82,21 @@ export function publisher(app: FastifyInstance) {
           retryStrategy: (attempt: number) => (attempt <= 3 ? 250 * attempt : null),
         },
       });
-      queue.on("error", () => console.warn("Push queue unavailable"));
+      queue.on("error", () => console.warn("Outbox queue unavailable"));
+      queues.set(name, queue);
     }
-    const active = queue;
     try {
-      await active.add("push.send", job, {
-        jobId: job.eventId,
+      await queue.add(receipt ? "receipt.render" : "push.send", job, {
+        jobId: receipt ? job.receiptFileId : job.eventId,
         attempts: 3,
         backoff: { type: "exponential", delay: 30000 },
         removeOnComplete: true,
+        removeOnFail: false,
       });
     } catch (error) {
-      // A failed initial Redis handshake must not poison future requests.
-      if (queue === active) {
-        queue = undefined;
-        await active.close();
+      if (queues.get(name) === queue) {
+        queues.delete(name);
+        await queue.close();
       }
       throw error;
     }

@@ -95,6 +95,30 @@ docker port "$m4_pg" 5432/tcp | grep -qx '127.0.0.1:54339' &&
 unset CLOCK_OVERRIDE
 ```
 
+## Check payments on DrivingSchoolTest
+
+Use a new disposable pair for each independent [M5 acceptance run](plans/M5-money-receipts.md#validation-and-acceptance). For this scenario change the private directory setup above so the credentials and logo stay outside the storage root.
+
+```sh
+umask 077
+m5_private=$(mktemp -d)
+m4_files="$m5_private/storage"
+mkdir -m 700 "$m4_files"
+```
+
+Start and verify both disposable containers as above, source the helper and export the January clock override. Run `m4_disposable db:migrate`. In place of the demo and M4 seeds, run the following commands.
+
+```sh
+m4_disposable --filter @ds/db exec tsx seed/m5.ts create > "$m5_private/fixture"
+m4_disposable --filter @ds/db exec tsx seed/m5.ts inspect
+```
+
+Start API and worker in that shell. Start Metro in a separate terminal. Use a private browser on localhost:8084 to upload `$m5_private/school.png` under Settings, then sign out. The login is `owner-m5@example.test` with the private generated password in the fixture. Keep the fixture out of logs and screenshots. Use the helper's `run`, `status` and `open 4104 8084` commands for the emulator.
+
+Record ₹2,000 cash against the ₹6,000 due. Check **Share original PDF**, verify the attachment in the chooser and dismiss without selecting a target. Confirm that ₹4,000.01 is refused. Void with a reason and repeat for **Share VOID PDF**. Run the inspection command again to verify both digests and compare the original with the earlier output.
+
+Prepare a ₹6,000 UPI payment. Record the current airplane mode setting in the emulator's Settings. Enable it, check Save, restore the original setting and check the database before retrying. Loopback can remain accessible. There must be only one valid UPI payment. Admit one student with ₹500 cash and another with no payment. Confirm three payment numbers overall and sign out. Follow the verified cleanup instructions above. The web lost-response check independently verifies the same request UUID after a committed response is dropped.
+
 ## Installation and troubleshooting
 
 This Mac uses Apple M4, 16 GiB RAM and Hypervisor.Framework. The AVD uses the Pixel 6 hardware profile with a 1080 × 2400 display, 400 dpi, four virtual CPUs, 3072 MiB RAM, a 6 GiB data partition and host graphics. Keyboard input is enabled. Cameras, audio and snapshots are disabled for testing. Android 15 AOSP ARM64 has no Google Play services. Test real notification integrations separately when they are introduced.

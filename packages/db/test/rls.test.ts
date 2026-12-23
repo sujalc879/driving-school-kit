@@ -441,3 +441,60 @@ it("preserves seeded payments, void receipt files and fixture counts when seed i
   ).rejects.toThrow(/payments can only be voided/i);
   expect(await counts()).toEqual(before);
 });
+
+it("accepts existing and receipt alerts and refuses an unknown kind", async () => {
+  const add = (kind: string) =>
+    withSchool(schoolA, async (tx) => {
+      const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+      const source = await tx.auditLog.findFirstOrThrow();
+      return tx.pushEvent.create({
+        data: { schoolId: schoolA, recipientId: owner.id, sourceId: source.id, kind },
+      });
+    });
+  for (const kind of ["new_student", "schedule_changed", "schedule_failed", "receipt_failed"])
+    await add(kind);
+  await expect(add("unknown")).rejects.toThrow(/push_events_kind_check/);
+});
+it("protects receipt snapshots and paired claim tokens under RLS and rollback", async () => {
+  const file = await withSchool(schoolA, (tx) =>
+    tx.receiptFile.findFirstOrThrow({ where: { kind: "void" } }),
+  );
+  expect(file.renderInput).toMatchObject({ version: 1 });
+  const id = file.id,
+    claimId = randomUUID();
+  for (const data of [
+    { logoKey: "replacement" },
+    { renderInput: { version: 2 } },
+    { claimId },
+    { claimedAt: instant },
+    { claimId, claimedAt: instant, renderStatus: "failed" as const },
+  ]) {
+    await expect(
+      withSchool(schoolA, (tx) => tx.receiptFile.update({ where: { id }, data })),
+    ).rejects.toThrow(/immutable|receipt_files_claim_check/i);
+  }
+  expect(
+    await withSchool(schoolB, (tx) =>
+      tx.receiptFile.updateMany({ where: { id }, data: { claimId, claimedAt: instant } }),
+    ),
+  ).toEqual({ count: 0 });
+  await expect(
+    withSchool(schoolA, async (tx) => {
+      await tx.receiptFile.update({ where: { id }, data: { claimId, claimedAt: instant } });
+      await tx.receiptFile.updateMany({
+        where: { id, claimedAt: { lt: end } },
+        data: { claimId: randomUUID(), claimedAt: end },
+      });
+      expect(
+        await tx.receiptFile.updateMany({
+          where: { id, claimId },
+          data: { claimedAt: null, claimId: null },
+        }),
+      ).toEqual({ count: 0 });
+      throw Error("rollback claim");
+    }),
+  ).rejects.toThrow("rollback claim");
+  expect(await withSchool(schoolA, (tx) => tx.receiptFile.findUnique({ where: { id } }))).toEqual(
+    file,
+  );
+});

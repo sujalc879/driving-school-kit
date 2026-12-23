@@ -20,8 +20,12 @@ vi.mock("react-native-safe-area-context", async () => ({
 }));
 vi.mock("expo-router", () => ({ useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock("expo-crypto", () => ({ randomUUID: mocks.uuid }));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ sessions: { request: mocks.send } }) }));
+vi.mock("@tanstack/react-query", async (actual) => ({
+  ...(await actual<typeof import("@tanstack/react-query")>()),
+  useQueryClient: () => ({ invalidateQueries: mocks.refresh }),
+}));
 vi.mock("../api/hooks/owner", async () => {
-  const { useAction } = await import("../ui/forms");
   const course = {
     id: crypto.randomUUID(),
     name: "City",
@@ -35,10 +39,8 @@ vi.mock("../api/hooks/owner", async () => {
     useSettings: () => ({ data: { today: "2027-01-04", name: "Test" } }),
     useOwner: () => ({
       data: { dates: ["2027-01-04"], slotStarts: mocks.slots },
-      refetch: mocks.refresh,
     }),
     useRows: (path: string) => ({ data: path === "courses" ? [course] : [trainer] }),
-    useWrite: () => ({ ...useAction(), send: mocks.send }),
   };
 });
 it("keeps one admission UUID and refreshes stale availability", async () => {
@@ -49,7 +51,7 @@ it("keeps one admission UUID and refreshes stale availability", async () => {
     .mockRejectedValueOnce(new TypeError("offline"))
     .mockRejectedValueOnce(new ApiError(409, "SLOT_TAKEN", "Try another time"))
     .mockRejectedValueOnce(new TypeError("response lost"))
-    .mockResolvedValue({ studentId: id });
+    .mockResolvedValue({ studentId: id, enrollmentId: id });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -96,17 +98,34 @@ it("keeps one admission UUID and refreshes stale availability", async () => {
     mocks.slots = ["07:30"];
     await act(async () => root.render(createElement(NewStudent)));
     await click("Retry admission");
-    expect(mocks.send.mock.calls[1]?.[2]).toEqual(mocks.send.mock.calls[0]?.[2]);
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(mocks.send.mock.calls[1]?.[1].body).toEqual(mocks.send.mock.calls[0]?.[1].body);
+    expect(mocks.refresh).toHaveBeenCalledWith({ queryKey: ["owner"] });
+    expect(mocks.send.mock.calls[0]?.[1].body.firstPayment).toBeUndefined();
     expect(container.textContent).not.toContain("✓ 7:00 AM");
     await click("7:30 AM");
+    await click("Record first payment");
+    await fill("Discount", "500");
+    await fill("Amount (₹)", "6000.01");
+    await click("Save");
+    expect(container.textContent).toContain("Payment exceeds the balance of ₹6,000.");
+    expect(mocks.send).toHaveBeenCalledTimes(2);
+    await fill("Amount (₹)", "500");
     await click("Save");
     mocks.slots = [];
     await act(async () => root.render(createElement(NewStudent)));
     await click("Retry admission", true);
-    expect(mocks.send.mock.calls[3]?.[2]).toEqual(mocks.send.mock.calls[2]?.[2]);
-    expect(mocks.send.mock.calls.map((c) => c[2].clientRequestId)).toEqual([id, id, id, id]);
+    expect(mocks.send.mock.calls[3]?.[1].body).toEqual(mocks.send.mock.calls[2]?.[1].body);
+    expect(mocks.send.mock.calls.map((c) => c[1].body.clientRequestId)).toEqual([id, id, id, id]);
+    expect(mocks.send.mock.calls[2]?.[1].body.firstPayment).toEqual({
+      amountPaise: 50000,
+      mode: "cash",
+      paidOn: "2027-01-04",
+    });
     expect(mocks.replace).toHaveBeenCalledOnce();
+    expect(mocks.replace).toHaveBeenCalledWith({
+      pathname: "/(owner)/payments/[enrollmentId]",
+      params: { enrollmentId: id },
+    });
   } finally {
     await act(async () => root.unmount());
     container.remove();

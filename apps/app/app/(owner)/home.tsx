@@ -1,13 +1,16 @@
+import { formatDate, formatINR } from "@ds/shared";
 import { type SchoolProfile, updateSchoolProfileSchema } from "@ds/shared/contract";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Text, View } from "react-native";
 import { errorMessage } from "../../src/api/client";
+import { useCollections } from "../../src/api/hooks/payments";
 import { useSaveProfile, useSchoolProfile } from "../../src/api/hooks/schools";
 import { AccountActions } from "../../src/auth/account-actions";
 import { Attention } from "../../src/owner/attention";
 import { OwnerNavigation } from "../../src/owner/navigation";
+import { State, ui } from "../../src/owner/ui";
 import { Button, Field, Notice, Page, styles, useAction } from "../../src/ui/forms";
 
 function NameForm({ profile, close }: { profile: SchoolProfile; close: () => void }) {
@@ -35,8 +38,32 @@ function NameForm({ profile, close }: { profile: SchoolProfile; close: () => voi
     </View>
   );
 }
+function CollectionTiles({ query }: { query: ReturnType<typeof useCollections> }) {
+  if (query.error || !query.data) return <State query={query} />;
+  const { today, todayPaise, monthPaise, outstandingPaise } = query.data;
+  return (
+    <>
+      <Text style={styles.label}>Collections · {formatDate(today)}</Text>
+      <View style={ui.wrap}>
+        {(
+          [
+            ["Today", todayPaise],
+            ["This month", monthPaise],
+            ["Outstanding", outstandingPaise],
+          ] as const
+        ).map(([label, amount]) => (
+          <View style={ui.tile} key={label}>
+            <Text style={ui.muted}>{label}</Text>
+            <Text style={ui.total}>{formatINR(amount)}</Text>
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
 export default function Home() {
   const school = useSchoolProfile();
+  const collections = useCollections();
   const [edit, setEdit] = useState(false);
   const action = useAction();
   return (
@@ -47,6 +74,7 @@ export default function Home() {
         <>
           <Text style={styles.heading}>{school.data.name}</Text>
           {school.data.readOnly && <Notice message="This school is read-only" />}
+          <CollectionTiles query={collections} />
           <Attention readOnly={school.data.readOnly} />
           <OwnerNavigation />
           {edit ? (
@@ -62,7 +90,10 @@ export default function Home() {
         disabled={school.isFetching || action.pending}
         onPress={() =>
           void action.run(async () => {
-            await school.refetch({ throwOnError: true });
+            await Promise.all([
+              school.refetch({ throwOnError: true }),
+              collections.refetch({ throwOnError: true }),
+            ]);
             setEdit(false);
           })
         }

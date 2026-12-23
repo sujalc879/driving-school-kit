@@ -37,6 +37,12 @@ vi.mock("./context", () => ({
     state: { next: "signed_in", role: fixtures.role },
   }),
 }));
+vi.mock("../api/hooks/payments", () => ({
+  useCollections: () => ({
+    data: { today: "2027-01-04", todayPaise: 200000, monthPaise: 325000, outstandingPaise: 400000 },
+    refetch: fixtures.reload,
+  }),
+}));
 vi.mock("../api/hooks/schools", () => ({
   useSchoolProfile: () => ({ data: fixtures.profile, refetch: fixtures.reload }),
   useSaveProfile: () => ({ mutateAsync: fixtures.requestSave }),
@@ -68,6 +74,10 @@ it("routes each role and preserves the read-only Save error", async () => {
     await act(async () => root.render(createElement(Home)));
     expect(container.textContent).toContain("Test Motor School");
     expect(container.textContent).toContain("Schedule");
+    expect(container.textContent).toContain("Collections · 04 Jan 2027");
+    expect(container.textContent).toContain("Today₹2,000");
+    expect(container.textContent).toContain("This month₹3,250");
+    expect(container.textContent).toContain("Outstanding₹4,000");
     await click("Edit school name");
     const field = container.querySelector<HTMLInputElement>('input[aria-label="School name"]');
     if (!field) throw new Error("School name field is missing");

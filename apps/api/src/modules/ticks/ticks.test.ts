@@ -3,9 +3,9 @@ import { takeReceiptNumber, withSchool } from "@ds/db";
 import { tickResultSchema, tickSchema, trainerSchema } from "@ds/shared/contract";
 import { setTestNow } from "@ds/shared/time";
 import { afterEach, expect, it } from "vitest";
+import { skipReason } from "../messages/gate.js";
 import { trainerPhone } from "../owner/fixtures.js";
 import { classroom } from "../trainer/fixtures.js";
-import { skipReason } from "./messages.js";
 import { tickLesson } from "./service.js";
 
 const a = classroom(),
@@ -312,6 +312,8 @@ it("rolls the entire transaction back when the last audit cannot be written", as
     sessions: [{ status: "scheduled" }],
   });
   expect(
-    await withSchool(schoolId, (tx) => tx.message.count({ where: { studentId: r.studentId } })),
-  ).toBe(0);
+    await withSchool(schoolId, (tx) =>
+      tx.message.findMany({ where: { studentId: r.studentId }, select: { templateName: true } }),
+    ),
+  ).toEqual([{ templateName: "admission_welcome" }]);
 });

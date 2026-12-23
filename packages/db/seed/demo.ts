@@ -1,4 +1,5 @@
-import { defaultLessons } from "@ds/shared";
+import { defaultLessons, receiptNumber } from "@ds/shared";
+import { receiptInputSchema } from "@ds/shared/contract";
 import { hash } from "@node-rs/argon2";
 import { type Tx, takeReceiptNumber, withPlatform, withSchool } from "../src/index.js";
 
@@ -31,10 +32,52 @@ async function seedPayments(tx: Tx, school: DemoSchool, schoolId: string, ownerI
   ] as const;
   for (const entry of entries) {
     const paymentId = demoId(school.number, 400 + entry.sequence);
-    if (await tx.payment.findUnique({ where: { id: paymentId }, select: { id: true } })) continue;
+    const n = school.number,
+      i = entry.sequence;
+    const renderInput = receiptInputSchema.parse({
+      version: 1,
+      origin: "payment",
+      schoolName: school.name,
+      address: null,
+      studentName: ["Aarav Demo", "Diya Demo", "Kabir Demo"][i - 1],
+      courseName: i === 2 ? "Automatic car" : "Manual car",
+      feePaise: 650000,
+      discountPaise: 0,
+      paidPaise: entry.amountPaise,
+      balancePaise: 650000 - entry.amountPaise,
+    });
+    const existing = await tx.payment.findUnique({ where: { id: paymentId } });
+    if (existing) {
+      // The historical fixtures had exactly one payment per enrollment and no logo.
+      const url = new URL(process.env.DATABASE_URL || "file:///");
+      if (
+        process.env.NODE_ENV === "development" &&
+        url.host === "127.0.0.1:54339" &&
+        url.pathname === "/driving_school" &&
+        existing.enrollmentId === demoId(n, 200 + i) &&
+        existing.clientRequestId === demoId(n, 500 + i) &&
+        existing.recordedBy === ownerId &&
+        existing.amountPaise === entry.amountPaise &&
+        existing.paidOn.getTime() === date(entry.day).getTime() &&
+        existing.mode === (i === 1 ? "cash" : "upi") &&
+        !existing.note &&
+        !existing.upiRef &&
+        existing.receiptNo === receiptNumber(school.receiptPrefix, entry.year, i === 3 ? 2 : 1) &&
+        (entry.voided
+          ? existing.status === "void" &&
+            existing.voidReason === "Demo correction" &&
+            existing.voidedAt?.getTime() === date("2026-04-03").getTime()
+          : existing.status === "valid")
+      ) {
+        await tx.$executeRaw`UPDATE receipt_files SET render_input=${JSON.stringify(renderInput)}::jsonb
+          WHERE payment_id=${paymentId}::uuid AND render_status='pending' AND render_input IS NULL
+          AND logo_key IS NULL AND (kind='original' OR ${entry.voided})`;
+      }
+      continue;
+    }
 
     const number = await takeReceiptNumber(tx, schoolId, entry.year);
-    const receiptNo = `${school.receiptPrefix}/${entry.year}/${String(number).padStart(4, "0")}`;
+    const receiptNo = receiptNumber(school.receiptPrefix, entry.year, number);
     await tx.payment.create({
       data: {
         id: paymentId,
@@ -48,7 +91,7 @@ async function seedPayments(tx: Tx, school: DemoSchool, schoolId: string, ownerI
         clientRequestId: demoId(school.number, 500 + entry.sequence),
       },
     });
-    await tx.receiptFile.create({ data: { schoolId, paymentId, kind: "original" } });
+    await tx.receiptFile.create({ data: { schoolId, paymentId, renderInput, kind: "original" } });
     await tx.auditLog.create({
       data: {
         schoolId,
@@ -64,7 +107,7 @@ async function seedPayments(tx: Tx, school: DemoSchool, schoolId: string, ownerI
         where: { id: paymentId },
         data: { status: "void", voidReason: "Demo correction", voidedAt: date("2026-04-03") },
       });
-      await tx.receiptFile.create({ data: { schoolId, paymentId, kind: "void" } });
+      await tx.receiptFile.create({ data: { schoolId, paymentId, renderInput, kind: "void" } });
       await tx.auditLog.create({
         data: {
           schoolId,

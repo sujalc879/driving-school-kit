@@ -9,7 +9,12 @@
     "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts --passWithNoTests"
   },
   "exports": {
-    "./storage": "./src/storage/local.ts",
+    "./storage": "./src/storage/index.ts",
     "./push": "./src/push/fake.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.900.0",
+    "@aws-sdk/s3-request-presigner": "^3.900.0",
+    "zod": "^4.1.0"
   }
 }

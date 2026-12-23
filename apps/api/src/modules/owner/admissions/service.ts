@@ -1,25 +1,52 @@
 import { DatabaseError, generateSessions, type Tx } from "@ds/db";
-import { type Admission, admittedSchema } from "@ds/shared/contract";
+import { type Admission, admittedSchema, receiptInputSchema } from "@ds/shared/contract";
 import { enqueuePush } from "../../../plugins/after-commit.js";
 import { type Actor, audit, invalid } from "../common.js";
+import { paymentMessage } from "../payments/messages.js";
+import { conflict, recordPayment, replayPayment } from "../payments/service.js";
 import { availability } from "../schedule/service.js";
 import { studentData } from "../students/service.js";
 
-export async function lookup(tx: Tx, clientRequestId: string) {
+export async function lookup(
+  tx: Tx,
+  { clientRequestId, firstPayment, courseId, discountPaise }: Admission,
+) {
   const prior = await tx.enrollment.findFirst({
     where: { clientRequestId },
-    select: { id: true, studentId: true },
+    select: { id: true, studentId: true, courseId: true, discountPaise: true },
   });
-  if (prior) return { studentId: prior.studentId, enrollmentId: prior.id };
+  if (prior) {
+    if (firstPayment) {
+      if (prior.courseId !== courseId.toLowerCase() || prior.discountPaise !== discountPaise)
+        conflict();
+      if (
+        !(await replayPayment(
+          tx,
+          { ...firstPayment, enrollmentId: prior.id, clientRequestId },
+          "admission",
+        ))
+      )
+        conflict();
+    } else {
+      const original = await tx.receiptFile.findFirst({
+        where: { kind: "original", payment: { enrollmentId: prior.id, clientRequestId } },
+        select: { renderInput: true },
+      });
+      if (receiptInputSchema.safeParse(original?.renderInput).data?.origin === "admission")
+        conflict();
+    }
+    return { studentId: prior.studentId, enrollmentId: prior.id };
+  }
   const retired = await tx.auditLog.findFirst({
     where: { entity: "admission_request", entityId: clientRequestId, action: "retire" },
     select: { after: true },
   });
+  if (retired && firstPayment) conflict();
   return retired ? admittedSchema.parse(retired.after) : null;
 }
 export async function admit(tx: Tx, input: Admission, who: Actor) {
   const { clientRequestId, courseId, trainerId, discountPaise, startDate, slotStart } = input;
-  const prior = await lookup(tx, clientRequestId);
+  const prior = await lookup(tx, input);
   if (prior) return { created: false, ids: prior };
   const data = studentData(input.student, who.at);
   const { schoolId, at, actorId } = who;
@@ -34,7 +61,7 @@ export async function admit(tx: Tx, input: Admission, who: Actor) {
   const { slotStarts } = await availability(tx, input, at);
   if (!slotStarts.includes(slotStart)) throw new DatabaseError("SLOT_TAKEN");
   const { id: studentId } = await tx.student.create({ data: { schoolId, ...data, createdAt: at } });
-  const { id: enrollmentId } = await tx.enrollment.create({
+  const enrollment = await tx.enrollment.create({
     data: {
       schoolId,
       studentId,
@@ -50,6 +77,7 @@ export async function admit(tx: Tx, input: Admission, who: Actor) {
       createdAt: at,
     },
   });
+  const enrollmentId = enrollment.id;
   await tx.enrollmentLesson.createMany({
     data: course.lessons.map((lesson) => ({ ...lesson, schoolId, enrollmentId })),
   });
@@ -62,6 +90,14 @@ export async function admit(tx: Tx, input: Admission, who: Actor) {
     trainerId,
     courseId,
   });
+  if (input.firstPayment)
+    await recordPayment(
+      tx,
+      { ...input.firstPayment, enrollmentId, clientRequestId },
+      who,
+      "admission",
+    );
+  else await paymentMessage(tx, enrollment, at, enrollment.feePaise - enrollment.discountPaise);
   await generateSessions(tx, enrollmentId, "admission", actorId, at);
   await enqueuePush(tx, source, trainerId, "new_student");
   return { created: true, ids: { studentId, enrollmentId } };

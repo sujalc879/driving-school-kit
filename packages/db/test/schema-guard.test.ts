@@ -268,6 +268,8 @@ it("retains the validated business checks and active history and scope triggers"
       "payments_void_details_check",
       "receipt_counters_last_no_check",
       "receipt_files_ready_check",
+      "receipt_files_claim_check",
+      "push_events_kind_check",
       "messages_outbound_key_check",
     ]),
   );
@@ -282,7 +284,21 @@ it("retains the validated business checks and active history and scope triggers"
       { name: "users_keep_scope", function: "keep_user_scope" },
       { name: "payments_keep_history", function: "keep_payment_history" },
       { name: "audit_log_check_actor", function: "check_audit_actor" },
+      { name: "receipt_files_preserve_inputs", function: "keep_receipt_inputs" },
       { name: "receipt_files_keep_ready", function: "keep_ready_receipt_file" },
     ]),
   );
+});
+
+it("restricts the validated push kind check to M4 kinds and receipt failure", async () => {
+  const { rows } = await db.query<{
+    definition: string;
+  }>(`SELECT pg_get_constraintdef(oid) AS definition
+ FROM pg_constraint WHERE conrelid='push_events'::regclass AND conname='push_events_kind_check' AND convalidated`);
+  expect(rows[0]?.definition.match(/'[^']+'/g)).toEqual([
+    "'new_student'",
+    "'schedule_changed'",
+    "'schedule_failed'",
+    "'receipt_failed'",
+  ]);
 });

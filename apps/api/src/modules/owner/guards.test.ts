@@ -24,6 +24,9 @@ it("guards every owner setup route", async () => {
   const contact = { name: "Test", phone };
   const slot = { courseId: id, trainerId: id, startDate: "2027-01-04" };
   const reads = [
+    "collections",
+    `receipt-files/${id}/download`,
+    `enrollments/${id}/payments`,
     "settings",
     "settings/logo",
     "courses",
@@ -36,6 +39,18 @@ it("guards every owner setup route", async () => {
     `free-slots?${new URLSearchParams(slot)}`,
   ];
   const writes: [Parameters<typeof call>[0], string, object?][] = [
+    [
+      "POST",
+      "payments",
+      {
+        enrollmentId: id,
+        clientRequestId: id,
+        amountPaise: 100,
+        mode: "cash",
+        paidOn: slot.startDate,
+      },
+    ],
+    ["POST", `payments/${id}/void`, { reason: "Error" }],
     ["PATCH", "settings", { name: "New" }],
     ["PUT", "settings/logo", { mimeType: "image/png", base64: "AAAA" }],
     ["DELETE", "settings/logo"],
@@ -66,6 +81,17 @@ it("guards every owner setup route", async () => {
     ...reads.map((p) => ["GET", p, undefined] as const),
     ...writes,
   ]) {
+    expect(
+      (
+        await app.inject({
+          method,
+          url: `/v1/owner/${path}`,
+          headers: { "x-app-version": "invalid" },
+          payload: body,
+        })
+      ).statusCode,
+      path,
+    ).toBe(426);
     const denied = await call(method, path, body, trainer.accessToken);
     expect(denied.statusCode, path).toBe(403);
     expect(denied.body).not.toMatch(/fee|balance|payment/i);

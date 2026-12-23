@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { withSchool } from "@ds/db";
 import { admittedSchema, trainerSchema } from "@ds/shared/contract";
 import { expect, it, vi } from "vitest";
-import { afterCommit, collectPushes, enqueuePush } from "../../plugins/after-commit.js";
+import { afterCommit, collectJobs, enqueuePush } from "../../plugins/after-commit.js";
 import { classroom } from "../trainer/fixtures.js";
 import { trainerPhone } from "./fixtures.js";
 
@@ -59,7 +59,11 @@ it("records one event per assignment or affected trainer, including calendar cha
   expect(
     assignments.filter((e) => e.kind === "new_student" && e.recipientId === second.trainerId),
   ).toHaveLength(2);
-  expect(await withSchool(owner.schoolId, (tx) => tx.message.count())).toBe(0);
+  expect(
+    await withSchool(owner.schoolId, (tx) =>
+      tx.message.findMany({ select: { templateName: true } }),
+    ),
+  ).toEqual(Array(3).fill({ templateName: "admission_welcome" }));
   expect(await withSchool(foreign.schoolId, (tx) => tx.pushEvent.count())).toBe(0);
 });
 
@@ -67,16 +71,21 @@ it("publishes IDs only after commit, leaves failures pending and discards rolled
   const { schoolId } = foreign;
   const { trainerId, enrollmentId, at } = await foreign.enroll();
   let visible: string | undefined;
-  const publish = vi.fn(async (job: { schoolId: string; eventId: string }) => {
-    visible = await withSchool(
-      job.schoolId,
-      async (tx) => (await tx.pushEvent.findUniqueOrThrow({ where: { id: job.eventId } })).status,
-    );
-    throw Error("queue unavailable");
-  });
+  const publish = vi.fn(
+    async (
+      job: { schoolId: string; eventId: string } | { schoolId: string; receiptFileId: string },
+    ) => {
+      if (!("eventId" in job)) throw Error();
+      visible = await withSchool(
+        job.schoolId,
+        async (tx) => (await tx.pushEvent.findUniqueOrThrow({ where: { id: job.eventId } })).status,
+      );
+      throw Error("queue unavailable");
+    },
+  );
   const work = (rollback: boolean) =>
     withSchool(schoolId, (tx) =>
-      collectPushes(tx, async (tx) => {
+      collectJobs(tx, async (tx) => {
         const { id } = await tx.auditLog.create({
           data: {
             schoolId,
@@ -103,7 +112,7 @@ it("publishes IDs only after commit, leaves failures pending and discards rolled
     expect(rows).toMatchObject([{ sourceId, recipientId: trainerId, status: "pending" }]);
     expect(visible).toBe("pending");
     expect(publish.mock.calls).toEqual([[{ schoolId, eventId: rows[0]?.id }]]);
-    expect(warning).toHaveBeenCalledWith("Push enqueue deferred");
+    expect(warning).toHaveBeenCalledWith("Outbox enqueue deferred");
   } finally {
     warning.mockRestore();
   }
