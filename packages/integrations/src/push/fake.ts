@@ -1,7 +1,14 @@
 export type Push = {
   eventId: string;
   recipientId: string;
-  kind: "schedule_changed" | "new_student" | "schedule_failed" | "receipt_failed" | "report_failed";
+  kind:
+    | "schedule_changed"
+    | "new_student"
+    | "schedule_failed"
+    | "receipt_failed"
+    | "report_failed"
+    | "message_failed"
+    | "whatsapp_action_needed";
 };
 export interface PushDriver {
   send(event: Push): Promise<void>;

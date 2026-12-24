@@ -50,7 +50,7 @@ Each entry records a choice, the reason for it, and what would make us change it
 **Revisit if:** OTP login is added (phase 2). Then consider a provider, or WhatsApp authentication templates.
 
 ## ADR-009 · WhatsApp: each school's own number via Tech Provider + Embedded Signup; coexistence by default; inbox deferred
-**Status:** Proposed. Needs the product owner's OK; it supersedes v2 decisions 3 and 4.
+**Status:** Accepted · 2026-12-25 by the product owner. Supersedes v2 decisions 3 and 4. ADR-029 adds the implementation boundaries.
 **Decision:**
 - We register as a Meta Tech Provider. Each school connects its own WhatsApp account through Embedded Signup (v4), by default keeping its WhatsApp Business app on the same number (coexistence).
 - We store a per-school business token, encrypted.
@@ -231,6 +231,28 @@ Use one owner reporting contract for months, Indian FY quarters and years. Aggre
 A repeatable-read transaction gives each response or export consistent figures during concurrent payments and voids. The worker reads the whole period when it starts preparing the file. Label the report with this time. Keep only request and file metadata in the school-scoped outbox. A repeated client request UUID resolves to the same export. Allow authorized exports on read-only schools while keeping normal writes blocked.
 
 Publish Excel and PDF privately with an identity and digest. Grant download links only to the owner on request and for at most the lesser of one hour and the remaining file lifetime. Remove export bytes after 24 hours, including the exact version in S3. Limit in-memory generation to 25,000 payments including voids and 16 MiB per export. Fail oversized requests without truncating the ledger. Revisit the renderer if pilot schools need larger reports or snapshots fixed at request time.
+
+## ADR-029 · Bind each school to one verified WhatsApp sender and prove it before sending
+
+**Status** Accepted · 2026-12-25
+
+The product owner accepted ADR-009. We are the Tech Provider ourselves. Each school keeps its own WABA, number, token, templates and Meta bill.
+
+**Assignment.** The signup attempt that verifies a WABA and phone number ID becomes the account's *generation*. Every message, callback and owner test names its generation. Nothing created for one number can be sent from another or change its status. Reconnecting the same WABA and number renews the token and keeps the generation and test proof. A different assignment gets a new generation and starts its checks again. A check constraint keeps synthetic and live identifiers apart, so a simulated account can't become a live sender.
+
+**Finding the school.** A callback names only Meta's phone number ID. Verify the signature first. `whatsapp_find_school(text)` then follows ADR-020. It is a `SECURITY DEFINER` function owned by `app_owner` with a fixed search path. Its select policy matches only the exact transaction-local ID, which the function restores. It returns a school ID only for a verified account that isn't disconnected, and only `app_user` can execute it. Recheck the phone ID, WABA and generation inside `withSchool` before storing anything.
+
+**Owner test.** Flow H asks for a test message before the account is connected, but no student template may be sent before then. The owner requests a phrase that is valid for ten minutes and sends it to the school's number from a different WhatsApp account. A signed inbound match allows one fixed reply to that sender. The delivered or read callback for that reply passes the test. There is no sixth template and no way to choose a recipient.
+
+**Secrets.** Encrypt codes, PINs, tokens, phrases, reply recipients and callback payloads with AES-256-GCM. Derive the keys from `DATA_ENCRYPTION_KEY` and bind each value to its school, purpose and record. Erase it when the stage that needs it ends. Check constraints enforce this. Compare repeated requests by keyed digest.
+
+**Delivery.** Meta has no idempotency key for sends. Save a dispatch marker before the call. A definite rejection may be retried. A timeout, or a crash after the marker, leaves the outcome uncertain. Never repeat such a send automatically. Wait for the signed callback that carries our message ID. Only new `m7_*` rows can be sent. M4 and M5 rows stay as history.
+
+**Audit.** Audit every change to a connection's status, assignment, quality, billing or templates, including automated ones. Claims and check times are operational and are not audited.
+
+**Costs:** The owner needs a second WhatsApp account for the test. An uncertain message may need a manual check. STOP is permanent for a student at that school until the product owner agrees an opt-in rule.
+
+**Revisit if:** Meta offers an idempotency key for sends, or M8 needs a managed way to resolve uncertain or conflicting records.
 
 ## Approved dependencies
 

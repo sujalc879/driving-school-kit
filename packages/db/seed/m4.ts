@@ -40,7 +40,7 @@ await withSchool(schoolId, async (tx) => {
         })
         .then((rows) => JSON.stringify(rows)),
       await tx.message.findMany({
-        where: { relatedType: "m4_tick" },
+        where: { relatedType: { in: ["m4_tick", "m7_tick"] } },
         select: { sendAfter: true, status: true, skipReason: true },
       }),
       await tx.pushEvent.groupBy({ by: ["kind", "status"], _count: true }),

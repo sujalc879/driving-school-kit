@@ -33,8 +33,13 @@ export async function paymentHistory(
   });
   const { items, nextCursor } = page(rows, query.limit);
   const messages = await tx.message.findMany({
-    where: { relatedType: "m5_payment", relatedId: { in: items.map((p) => p.id) } },
-    select: { relatedId: true, status: true },
+    where: {
+      relatedType: { in: ["m5_payment", "m7_payment"] },
+      relatedId: { in: items.map((p) => p.id) },
+    },
+    // The latest attempt comes first.
+    orderBy: [{ createdAt: "desc" }, { attemptNo: { sort: "desc", nulls: "last" } }],
+    select: { relatedId: true, relatedType: true, status: true },
   });
   const paidPaise = await paid(tx, enrollmentId);
   return {
@@ -51,7 +56,14 @@ export async function paymentHistory(
     today: istDate(at),
     readOnly: isSchoolReadOnly(e.school.planStatus, e.school.planExpiresAt, at),
     items: items.map((p) => {
-      const status = messages.find((m) => m.relatedId === p.id)?.status;
+      const message = messages.find((m) => m.relatedId === p.id);
+      // Installed apps read "queued" as "delivery disabled", which is true only before M7.
+      // Newer apps read delivery from the receipt status endpoint instead.
+      const messageStatus =
+        message?.status === "skipped" ||
+        (message?.status === "queued" && message.relatedType === "m5_payment")
+          ? message.status
+          : null;
       return {
         id: p.id,
         amountPaise: p.amountPaise,
@@ -63,7 +75,7 @@ export async function paymentHistory(
         status: p.status,
         voidReason: p.voidReason,
         voidedAt: p.voidedAt?.toISOString() ?? null,
-        messageStatus: status === "queued" || status === "skipped" ? status : null,
+        messageStatus,
         files: p.receiptFiles.map((f) => ({
           id: f.id,
           kind: f.kind,

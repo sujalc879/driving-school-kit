@@ -15,13 +15,14 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-24 23:52 IST) Drafted the only changed file, `docs/plans/M7-whatsapp.md`. Opened a separate setup conversation for the owner. No live setup.
 - [x] (2026-12-24 23:52 IST) Checked the 12 sections in order, eight shell examples for syntax, sample response and whitespace. Repeated `pnpm verify` with only the plan added. All 290 existing tests passed.
 - [x] (2026-12-25 00:22 IST) Owner approved all seven local steps including ADR-009 and the owner test. Rechecked test targets and service health.
-- [ ] (2026-12-24 23:52 IST) Step 1. Define contracts, consent checks, five templates and both drivers.
-- [ ] (2026-12-24 23:52 IST) Step 2. Rehearse the database upgrade, callback routing and recovery records.
-- [ ] (2026-12-24 23:52 IST) Step 3. Implement signed webhook intake and inbound processing.
-- [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
-- [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
-- [ ] (2026-12-24 23:52 IST) Step 6. Add owner history, resend, Settings, Home and payment status on web and native.
-- [ ] (2026-12-24 23:52 IST) Step 7. Run separate web and DrivingSchoolTest walkthroughs, review changes and record evidence.
+- [x] (2026-12-25 01:01 IST) Step 1. Defined contracts, consent checks, five templates and both drivers. Merged to `main` in pull request 9 with a failing typecheck. Repaired the encryption binding test in `packages/integrations/src/whatsapp/whatsapp.test.ts`. `pnpm verify` passed 303 tests: 27 shared, 20 integrations, 49 app, 76 DB, 80 API and 51 worker.
+- [x] (2026-12-25 01:15 IST) Step 2. Added migration `20261224193910_m7_whatsapp`, `packages/db/src/whatsapp.ts`, database tests and factories. Rehearsed the upgrade from a seeded M6 database and a clean install on disposable pairs. Accepted ADR-009, added ADR-029 and updated Architecture. `pnpm verify` passed 312 tests.
+- [x] (2026-12-25 01:32 IST) Step 3. Added the signed callback route in `apps/api/src/webhooks/whatsapp.ts`, the narrow guard exemption in `apps/api/src/plugins/signed-webhook.ts`, payload parsing and signatures in `packages/integrations/src/whatsapp/{webhook,signature}.ts`, and the inbound consumer, identity, status and recovery code in `apps/worker/src/whatsapp/`. The first test failed with 404 before the route existed and passes with 401 now. 338 tests pass.
+- [x] (2026-12-25 01:43 IST) Step 4. Added `apps/api/src/modules/owner/whatsapp/`, the server configuration in `packages/integrations/src/whatsapp/config.ts`, and `apps/worker/src/whatsapp/{account,connect,health,probe,send,sweep,queue}.ts`. The sending core arrived here because the owner test needs it. Checked the rules by breaking them: 22 of 22 deliberate faults across Steps 3 and 4 fail a named test.
+- [x] (2026-12-25 01:53 IST) Step 5. Added `apps/api/src/modules/messages/delivery.ts` and `apps/worker/src/whatsapp/{student-message,callback}.ts`, switched the three producers to `m7_*` rows, and let the winning receipt render release its message. 33 of 33 deliberate faults across Steps 3 to 5 fail a named test. One of them first went unnoticed and led to a new test.
+- [x] (2026-12-25 02:12 IST) Step 6. Added message history, failures, receipt status and resend in `apps/api/src/modules/owner/whatsapp/history.ts`. Added `apps/app/src/api/hooks/whatsapp.ts`, `apps/app/src/owner/whatsapp/` and the `settings/whatsapp` screen, and updated Home, Settings, the student profile and payments. Installed `expo-web-browser` 58.1.0. `pnpm verify` passed 419 tests and `pnpm build` completed six builds. All 37 deliberate faults fail a named test. Four of them first went unnoticed and led to stronger tests. The Expo pages named in this step were read after the code was written (see Surprises).
+- [x] (2026-12-25 02:21 IST) Step 7, web. Added the local-only helper `apps/worker/src/whatsapp/demo.ts` and ran the whole web walkthrough in Chromium on a fresh disposable pair (see Artifacts). It found one layout defect, now fixed: long choices ran off a 360 px screen. Updated `README.md`, `docs/ANDROID.md` and `docs/ARCHITECTURE.md`. Reviewed the whole change against the Code Review Rules, which found and fixed one lost STOP (see Surprises). `pnpm verify` passed 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. All 41 deliberate faults from Steps 6 and 7 fail a named test. The production builds and an Android bundle compile. The bundle holds the browser handoff and not Meta's script.
+- [ ] (2026-12-25 02:21 IST) Step 7, Android. Run the DrivingSchoolTest walkthrough on the owner's Mac. The cloud container has no emulator.
 - [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
 
 ## Surprises & Discoveries
@@ -34,6 +35,26 @@ The M4 and M5 message writers already populate the five business events. A queue
 
 `apps/api/src/plugins/{auth,app-version}.ts` protect /v1 routes by default. Meta has neither an application session nor an app version. `packages/db/prisma/schema.prisma` has a unique phone number ID, a non-unique student WhatsApp identity index and no durable callback record. Both server development tasks in `turbo.json` lack Meta settings. `apps/app/package.json` uses Expo 58 and lacks `expo-web-browser`.
 
+The first version of Step 1 referred to an undeclared `args` in the encryption test. The assertion only expected any error, so the test passed at runtime on a `ReferenceError` while `tsc` failed. The test now matches the authentication error. The encryption itself was correct.
+
+Prisma generated an unrelated rewrite of the `schools.working_days` default. It was removed after review. `prisma migrate dev --create-only` refuses to warn without a terminal, so the migration was generated in a pseudo-terminal.
+
+Meta's documentation site is not reachable from the cloud container. Public search results of its reference pages name `contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id`, `system.user_id` and `system.previous_user_id`, and say that phone fields can be missing. No complete official example was read. Treat these shapes as unverified until live acceptance. The parser accepts every identifier as optional.
+
+Running API tests against a database that another suite had not just emptied exposed a fixed phone number ID in a new test. The API suite shares its database between files, so its fixtures now use random identifiers.
+
+The Expo documentation site was blocked in the cloud container at first, so the new screens followed the type definitions that ship with the installed packages. The owner allowed the site at the end of Step 7. The SDK 58 pages for WebBrowser, Router and Crypto match how the screens use them, and nothing had to change. The browser module is part of Expo Go.
+
+Two facts about Meta's sign-up popup need checking in live acceptance. Architecture says the browser receives the code, account ID and phone number ID. A partner guide says that the coexistence event can leave out the phone number ID. If so, the default choice would stop with "Meta did not return a phone number", and the server would have to look the number up in the account. Sources also disagree on whether v4 still wants `sessionInfoVersion`. The screen does not send it.
+
+The address for adding a payment method was first a guess. Meta's guide for customers of a Tech Provider names the WhatsApp Manager overview page, so the screen now links there. This comes from a search summary of that guide, not from the page itself.
+
+The final review found that a STOP could be lost. A student's WhatsApp ID can change, and Meta does not promise that the change arrives before the next message. A STOP sent under the new ID with a hidden number was stored unassigned, and the later change linked the student without applying it. Both ways of linking an ID now share one rule for an earlier STOP. The review also stopped showing the error of an old sign-up beside a working connection.
+
+The walkthrough's worker first looked for Chromium in a folder with another version, so no receipt was rendered. The receipt message stayed queued, as designed. After a restart with the correct path, the worker recovered the receipt and sent it within 15 seconds without a manual step.
+
+PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONFLICT` even when the row exists. Reconnecting the same connected number through Prisma's `upsert` therefore broke `whatsapp_accounts_connected_check`. The job now reads the locked row and then updates or creates it.
+
 ## Decision Log
 
 **2026-12-24 · Proposed for approval.** Follow Architecture “WhatsApp design” and ADR-009. Our company is the Tech Provider, the software provider that connects customers through Meta. Each school owns its WhatsApp Business Account (WABA), number, templates, token and direct Meta billing. Offer Embedded Signup v4, Meta's hosted connection process. Default to coexistence, which keeps the school's existing WhatsApp Business app available for replies. Also support an unused number. No company-wide sender, new inbox or admin send controls. Reserve the operator's SIM until its intended use is clear. Use only synthetic identifiers in development.
@@ -44,9 +65,64 @@ The M4 and M5 message writers already populate the five business events. A queue
 
 **2026-12-24 · Work boundary.** Approval of the implementation covers code, offline tests, disposable migrations and local walkthroughs. Do not register a number, change accounts, expose a tunnel, use real recipients, send real pushes or messages, make payments, submit templates or App Review, or publish Git changes as part of those checks. Keep the personal device and USB forwards untouched.
 
+**2026-12-25 · Owner instruction.** Commit and push each finished step to `m7-whatsapp`. This replaces the earlier instruction to leave the work uncommitted. Open no pull request without a separate request. Work now runs in a Linux cloud container with Node 26.14.0, Postgres 17 and Redis 7 from the repository's compose file. The Android walkthrough still needs the owner's Mac.
+
+**2026-12-25 · Opt-out has no way back in M7.** Architecture keeps every opt-out in force and defines no opt-in keyword. Keep STOP permanent per school and student until the owner decides otherwise.
+
+**2026-12-25 · A callback needs no claim.** Its whole effect is one database transaction under the school lock, with no external call. A second worker waits for the lock and then finds the event processed. `whatsapp_callbacks` therefore omits the proposed `claim_id` and `claimed_at`.
+
+**2026-12-25 · The generation follows the assignment.** A signup that verifies the WABA and number already in use renews the token and keeps the existing `generation_id`. Late delivery reports still match and the owner test stays valid. Any other assignment uses its own signup attempt as the generation.
+
+**2026-12-25 · The database enforces the boundaries.** Check constraints require proof before `connected`, keep synthetic and live identifiers apart, erase secrets with their stage and define the exact shape of rows that can be sent. A partial unique index links one WhatsApp identity to one current student. `whatsapp_attempts.session_id` is not a foreign key, because sessions may be pruned while an attempt must remain as the generation.
+
+**2026-12-25 · Store our own form of an event, not Meta's payload.** The API parses the verified body once and seals only the identifiers, time, text, status and error code that processing needs. Names, media, prices and unknown fields are dropped. The worker never reads Meta's JSON.
+
+**2026-12-25 · An unassigned STOP still counts.** A person who hides their number can send STOP before we know which student they are. Keep the text unassigned. When a later event links that ID to a student, apply the STOP from the time it was sent, unless the student gave consent afterwards.
+
+**2026-12-25 · A conflict settles itself after a correction.** An event that points to two people stays failed with its payload. Changing the student's phone or a confirmed ID change returns such events to the queue.
+
+**2026-12-25 · A signup lasts 30 minutes.** Meta's popup can include creating a business and verifying a phone. The attempt still works once, for one owner and one web session. The owner test phrase lasts 10 minutes.
+
+**2026-12-25 · Before the first connection, a gap is a waiting step. Afterwards it is a problem.** Pending templates, billing, the number and the test keep a new account `connecting`. The same gap in an account that was once connected sets `action_needed`. Rejected, paused or disabled templates, a red quality rating and lost access always need action. If Meta omits billing from an answer, earlier proof stands.
+
+**2026-12-25 · Health jobs are not retained after failure.** They repeat and hold no record to review. A retained job would block the next check, because the job ID is stable.
+
+**2026-12-25 · A failed PDF ends its message too.** When a receipt can't be rendered, its queued message becomes `failed` with `receipt_unavailable` in the same transaction. The existing receipt alert covers both, so the owner gets one push.
+
+**2026-12-25 · Installed apps get no status for a queued message.** They show `queued` as "Delivery disabled", which was true only before M7. The strict payment response therefore returns null for a queued `m7_payment` row. Newer apps read delivery from `/v1/owner/whatsapp/receipts`.
+
+**2026-12-25 · The course message reads the balance when it leaves.** Every send of `course_completed` recalculates the fee status from valid payments. Receipts keep the figures from the time of payment.
+
+**2026-12-25 · A resend uses today's contact.** The usual cause of a failure is a wrong number, and the owner corrects it first. The new attempt therefore takes the student's current phone, the current sender and the current template version. It passes the full gate again before it is sent. Queued messages still never follow a changed number.
+
+**2026-12-25 · The list settles a lost resend answer.** The next press repeats the same request ID. If the refreshed history shows that the message can't be sent again, the server did accept it, and the error disappears.
+
+**2026-12-25 · Sign-in continues to WhatsApp settings.** The mobile app opens that page in a browser that is often signed out. The login page receives a fixed keyword, never an address, and only an owner continues there.
+
+**2026-12-25 · A failed try to replace a number is mentioned for one day.** The current number keeps working, so the screen says that the last try did not work and then lets it go. A sign-up that set up the current account no longer explains it once health checks pass.
+
+**2026-12-25 · Say why the owner test failed.** `whatsappStateSchema` gained `testReason`, so the screen can explain a hidden number, the school's own number or an expired phrase.
+
 ## Outcomes & Retrospective
 
-Planning and the unchanged baseline are complete. Implementation, migration rehearsal, client checks and provider acceptance remain open. Record the result of each step here, including differences between fake, simulated HTTP and live evidence.
+All seven local steps are built. An owner can connect a number, prove it, see each message and resend a failed one. Students' STOP, consent and the 60-second Undo window hold at the moment of sending.
+
+What the evidence covers:
+
+- **Simulated.** Tests and the web walkthrough use the fake driver. Signed callbacks go through the real webhook, database, queue and worker.
+- **Stubbed HTTP.** The live driver's requests are checked against recorded shapes. Meta has not received any of them.
+- **Not done.** No Android run, no message through Meta, no real sign-up popup and no App Review. `docs/BUILD_GUIDE.md` lists the live checks for M7.
+
+Meta has confirmed none of the following. Check them first in live acceptance:
+
+- the coexistence event names the phone number, not only the account;
+- the popup accepts the option names in `meta-signup.ts`;
+- webhooks use the field names in `webhook.ts` for people who hide their number;
+- `primary_funding_id` on the WhatsApp account shows that a payment method exists. If it does not, the school stays on "Waiting for Meta to confirm the payment method" and never sends;
+- a new number registers with the PIN that the owner chose;
+- Meta's popup works in the browser view that the mobile app opens. Until that is known, connect on a computer.
+
+Left for M8: sending the owner alerts (`message_failed` and `whatsapp_action_needed`) as real pushes, and WhatsApp status and message logs in Admin.
 
 ## Context and Orientation
 
@@ -88,7 +164,7 @@ Before touching Expo APIs, verify the current major in `apps/app/package.json`, 
 
 Show connection, failed count and access to affected students on Home. In student history present dated outgoing events, status, readable skip or failure reason, latest resend and opt-out badge. Keep the current receipt controls independent. Use session-scoped query keys, cursor pagination, explicit retry with the same request UUID after a lost response, disabled pending and read-only writes, bounded foreground polling, offline feedback, refocus refresh and cache cleanup on logout. Provide empty, loading and actionable error states. Use India date and time formatting, English text, minimum 16 px body and 48 px targets. No color-only meaning. No messaging history, financial fields or owner controls in trainer responses or screens.
 
-**Step 7. Acceptance and documentation.** Update `README.md`, `docs/ANDROID.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and this plan with actual outcomes. Document live prerequisites, unverified provider details and remaining M8 work. Run both walkthroughs separately. Review tracked and new files against every root Code Review Rule. Verify lockfile, migrations, audit coverage, trainer responses, secret handling and replay safety. Leave uncommitted on the existing branch.
+**Step 7. Acceptance and documentation.** Update `README.md`, `docs/ANDROID.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and this plan with actual outcomes. Document live prerequisites, unverified provider details and remaining M8 work. Run both walkthroughs separately. Review tracked and new files against every root Code Review Rule. Verify lockfile, migrations, audit coverage, trainer responses, secret handling and replay safety. Commit and push each finished step to the existing branch.
 
 ## Concrete Steps
 
@@ -188,7 +264,7 @@ git diff --check
 git status -sb
 ```
 
-Expect six builds including a web export. Check new files separately since ordinary diffs omit them. Do not commit, push, create a pull request or merge.
+Expect six builds including a web export. Check new files separately since ordinary diffs omit them. Commit and push finished steps to `m7-whatsapp` only. Do not create a pull request or merge.
 
 ## Validation and Acceptance
 
@@ -264,10 +340,26 @@ unset CLOCK_OVERRIDE META_APP_SECRET META_WEBHOOK_VERIFY_TOKEN
 
 At `75779e9` on 24 Dec 2026, all three test URLs were local `driving_school_test` with expected roles. Docker reported Postgres and Redis healthy. Biome checked 286 files, all six typechecks succeeded and all six uncached test tasks passed. The repeat run passed 21 shared, 13 integrations, 49 app, 76 DB, 80 API and 51 worker tests. These are baseline results. Add the first failing and passing assertion, migration evidence, suite totals, walkthrough results and limitations here as implementation proceeds.
 
+Step 2 rehearsals on 25 Dec 2026. Upgrade: the seven M6 migrations and seed, plus one disconnected account and six message rows typed `m4_tick`, `m5_payment` and `m5_admission`. After the eighth migration the fingerprint of those rows was unchanged, none had a new column set, and `inspect-demo` reported "each with three payments, one void, four snapshots and counters 1/2" before and after a second seed. Clean install: eight migrations, 23 tables and the same inspection result. The database suite grew from 76 to 84 tests.
+
+Web walkthrough on 25 Dec 2026, 02:11 to 02:21 IST, in Chromium with a moving clock, two demo schools and the fake drivers. No request left the machine.
+
+- A signed-out visit to `/settings/whatsapp` led to the login page and back.
+- Diya's lesson before connecting: "Not sent · WhatsApp was not connected". It stayed so after connecting.
+- Simulated sign-up: five approved templates, billing confirmed, owner test to do. After the signed phrase and delivery the page turned Connected by itself and stopped polling.
+- Aarav's lesson: undone once and skipped. The next one still waited at 55 seconds, was sent after 60 and then turned Read.
+- A ₹100 receipt was sent after its PDF was ready. The PDF downloaded. After a simulated failure a double tap on Resend made one request and one new attempt, with the same receipt number and no new payment. A second failure appeared once on Home and was resent from there.
+- STOP: the profile shows Opted out, the waiting lesson message and the next one were skipped, and no Resend is offered.
+- Tara, a minor without guardian consent: skipped with that reason. Her receipt still downloads.
+- Konkan's owner saw no connection, history or page of Deccan, also after switching accounts in one browser. A trainer could tick and undo, was turned away from every owner page and saw no money or message detail.
+- At 360 px: text at least 16 px, controls at least 48 px high, nothing wider than the screen.
+- Offline: buttons off, and nothing was sent on reconnecting.
+- API and worker logs and the audit log held no phone number, phrase or secret. All used payloads were erased. Each failure raised one owner alert.
+
 Sample proposed disconnected response, without credentials or a recipient.
 
 ```json
-{"status":"disconnected","reason":null,"displayName":null,"displayPhone":null,"quality":null,"lastCheckedAt":null,"templates":[],"billing":"unknown","test":"pending","failedCount":0,"readOnly":false,"driver":"fake","webUrl":"http://localhost:8084/settings/whatsapp"}
+{"schoolName":"Deccan Demo Driving School","status":"disconnected","reason":null,"displayName":null,"displayPhone":null,"quality":null,"lastCheckedAt":null,"templates":[],"billing":"unknown","test":"pending","testReason":null,"failedCount":0,"readOnly":false,"driver":"fake","webUrl":"http://localhost:8084/settings/whatsapp"}
 ```
 
 ## Interfaces and Dependencies
@@ -308,14 +400,15 @@ type Challenge = { id: UUID; phrase: string; expiresAt: string }
 type TemplateName = "admission_receipt" | "admission_welcome" | "payment_receipt" | "lesson_completed" | "course_completed"
 type Template = { name: TemplateName; language: string; version: number; status: "pending" | "approved" | "rejected" | "paused" | "disabled"; reason: string | null }
 type WhatsappState = {
+  schoolName: string
   status: "disconnected" | "connecting" | "connected" | "action_needed"
   reason: string | null; displayName: string | null; displayPhone: string | null
   quality: string | null; lastCheckedAt: string | null; templates: Template[]
-  billing: "unknown" | "missing" | "confirmed"; test: "pending" | "sent" | "passed" | "failed"
+  billing: "unknown" | "missing" | "confirmed"; test: "pending" | "sent" | "passed" | "failed"; testReason: string | null
   failedCount: number; readOnly: boolean; driver: "fake" | "meta"; webUrl: string
 }
 type MessageView = {
-  id: UUID; studentId: UUID; createdAt: string; template: TemplateName
+  id: UUID; studentId: UUID; studentName?: string; createdAt: string; template: TemplateName
   status: "queued" | "skipped" | "sent" | "delivered" | "read" | "failed" | "uncertain" | "historical"
   reason: string | null; paymentId: UUID | null; canResend: boolean
 }
@@ -340,19 +433,26 @@ interface WhatsappDriver {
 
 skipReason(student: Consent, admission: Date, connected: boolean, writable: boolean): string | null
 findSchoolForWhatsapp(phoneNumberId: string): Promise<UUID | null>
-verifyWhatsappSignature(body: Buffer, header: string | undefined, secret: string): boolean
-startSignup(tx: Tx, input: RequestId, session: SessionIdentity, at: Date): Promise<SignupAttempt>
-connectWhatsapp(tx: Tx, input: Connect, session: SessionIdentity, at: Date): Promise<Accepted>
-requestOwnerTest(tx: Tx, input: RequestId, who: Actor): Promise<Challenge>
-whatsappState(tx: Tx, who: Actor): Promise<WhatsappState>
-messageHistory(tx: Tx, studentId: UUID, query: { cursor?: UUID; limit: number }): Promise<MessagePage>
-resendMessage(tx: Tx, id: UUID, input: RequestId, who: Actor): Promise<Accepted>
+verifyWhatsappSignature(body: Uint8Array, header: string | string[] | undefined, secret: string | undefined): boolean
+webhookBatches(input: unknown): { wabaId: string; phoneNumberId: string; events: CallbackEvent[] }[]
+startSignup(tx: Tx, input: RequestId, session: SessionIdentity, whatsapp: WhatsappServer): Promise<{ created: boolean; result: SignupAttempt }>
+connectWhatsapp(tx: Tx, input: Connect, session: SessionIdentity, whatsapp: WhatsappServer): Promise<{ created: boolean; result: Accepted }>
+requestOwnerTest(tx: Tx, input: RequestId, session: SessionIdentity, whatsapp: WhatsappServer): Promise<{ created: boolean; result: Challenge }>
+whatsappState(tx: Tx, who: Actor, whatsapp: WhatsappServer, webUrl: string): Promise<WhatsappState>
+messageHistory(tx: Tx, studentId: UUID, query: PageQuery, who: Actor, whatsapp: WhatsappServer): Promise<MessagePage>
+messageFailures(tx: Tx, query: PageQuery, who: Actor, whatsapp: WhatsappServer): Promise<MessagePage>
+receiptStatuses(tx: Tx, paymentIds: UUID[], who: Actor, whatsapp: WhatsappServer): Promise<ReceiptStatuses>
+resendMessage(tx: Tx, id: UUID, input: RequestId, who: Actor, whatsapp: WhatsappServer): Promise<{ created: boolean; result: Accepted }>
 enqueueWhatsapp(tx: Tx, job: WaJob, sendAfter?: Date): void
-processWhatsapp(job: WaJob, driver: WhatsappDriver, finalAttempt: boolean): Promise<void>
-sweepWhatsapp(queue: Pick<Queue, "getJob" | "add">, at: Date): Promise<void>
-useWhatsapp(): UseQueryResult<WhatsappState>
+processWhatsapp(job: WaJob, driver: WhatsappDriver, finalAttempt: boolean): Promise<WaJob[]> // jobs to add after commit
+sweepWhatsapp(queue: Pick<Queue, "getJob" | "add">, driver: "fake" | "meta", at: Date): Promise<void>
+useWhatsapp(testing?: boolean): UseQueryResult<WhatsappState>
 useMessageHistory(studentId: UUID): UseInfiniteQueryResult<InfiniteData<MessagePage>>
-useResendMessage(): UseMutationResult<Accepted, Error, RequestId & { id: UUID }>
+useMessageFailures(enabled: boolean): UseInfiniteQueryResult<InfiniteData<MessagePage>>
+useReceiptStatuses(paymentIds: UUID[]): UseQueryResult<Map<UUID, MessageView | null>>
+useResendMessage(id: UUID): { resend(): void; disabled: boolean; error: string; unanswered: boolean }
+useOwnerTest(): { challenge?: Challenge; start(): void; clear(): void; disabled: boolean; error: string }
+openSignup(sdk: FacebookSdk, attempt: SignupAttempt, mode: "coexistence" | "new", signal: AbortSignal): Promise<SignupResult | null>
 ```
 
 Define `Consent` structurally in shared code without importing the database package. Validate the four job variants separately on queue `whatsapp`. `whatsapp.connect` uses `attemptId`, `whatsapp.inbound` uses `callbackId`, `whatsapp.send` uses `messageId` and `whatsapp.health` uses `accountId`, all with `schoolId`. Keep delay and retry metadata in job options. Run the global health scheduler at `0 * * * *` UTC (30 minutes past the hour IST), page schools and enqueue only scoped IDs. Use the existing minute `outbox.sweep` scheduler.

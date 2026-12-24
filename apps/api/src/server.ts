@@ -1,3 +1,4 @@
+import { whatsappServer } from "@ds/integrations/whatsapp";
 import { notFoundResponseSchema } from "@ds/shared/contract";
 import { NOT_FOUND } from "@ds/shared/errors";
 import cookie from "@fastify/cookie";
@@ -20,13 +21,15 @@ import { ownerSchoolProfileRoutes } from "./modules/owner/school-profile/routes.
 import { settingsRoutes } from "./modules/owner/settings/routes.js";
 import { studentsRoutes } from "./modules/owner/students/routes.js";
 import { trainersRoutes } from "./modules/owner/trainers/routes.js";
+import { whatsappRoutes } from "./modules/owner/whatsapp/routes.js";
 import { tickRoutes } from "./modules/ticks/routes.js";
 import { trainerRoutes } from "./modules/trainer/routes.js";
-import type { Publish } from "./plugins/after-commit.js";
+import { type Publish, publisher } from "./plugins/after-commit.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
 import { installSchoolContext } from "./plugins/school-context.js";
+import { whatsappWebhook } from "./webhooks/whatsapp.js";
 
 const settingsSchema = z.object({
   databaseUrl: z.url({ protocol: /^postgres(?:ql)?$/ }),
@@ -46,6 +49,8 @@ export function buildApp(options: { publish?: Publish } = {}) {
     appUrl: process.env.APP_URL ?? "http://localhost:8081",
   });
 
+  const whatsapp = whatsappServer();
+
   const app = Fastify();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -60,7 +65,9 @@ export function buildApp(options: { publish?: Publish } = {}) {
   installErrors(app);
   installAppVersion(app, process.env.MIN_APP_VERSION ?? "0.0.0");
   installAuth(app);
-  installSchoolContext(app, options.publish);
+  const publish = options.publish ?? publisher(app);
+  installSchoolContext(app, publish);
+  app.register(whatsappWebhook, { publish, whatsapp });
   app.register(registerAuthRoutes);
   app.register(registerAdminAuthRoutes);
   app.register(adminSchoolsRoutes);
@@ -77,6 +84,10 @@ export function buildApp(options: { publish?: Publish } = {}) {
   app.register(trainersRoutes);
   app.register(coursesRoutes);
   app.register(settingsRoutes);
+  app.register(whatsappRoutes, {
+    whatsapp,
+    webUrl: `${new URL(settings.appUrl).origin}/settings/whatsapp`,
+  });
   app.register(healthRoutes, settings);
   return app;
 }

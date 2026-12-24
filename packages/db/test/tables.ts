@@ -5,6 +5,8 @@ export const tenantTables = [
   "device_tokens",
   "whatsapp_accounts",
   "whatsapp_templates",
+  "whatsapp_attempts",
+  "whatsapp_callbacks",
   "courses",
   "course_lessons",
   "students",

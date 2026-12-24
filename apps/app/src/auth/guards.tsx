@@ -1,20 +1,21 @@
 import type { Role } from "@ds/shared/contract";
-import { Redirect, Slot } from "expo-router";
+import { Redirect, Slot, usePathname } from "expo-router";
 import type { PropsWithChildren } from "react";
 import { Text } from "react-native";
 import { Button, Notice, Page, styles, useAction } from "../ui/forms";
 import { useAuth } from "./context";
-import { canOpenRole, destination } from "./routing";
+import { canOpenRole, signInFrom } from "./routing";
 
 export function RoleGuard({ requiredRole }: { requiredRole: Role }) {
   const { sessions, state } = useAuth();
+  const path = usePathname();
   if (requiredRole === "admin" && sessions.platform !== "web")
     return (
       <Page title="Use the web">
         <Text style={styles.text}>Open the admin app in your web browser.</Text>
       </Page>
     );
-  return canOpenRole(state, requiredRole) ? <Slot /> : <Redirect href={destination(state)} />;
+  return canOpenRole(state, requiredRole) ? <Slot /> : <Redirect href={signInFrom(state, path)} />;
 }
 export function Ready({ children }: PropsWithChildren) {
   const { state, sessions } = useAuth();

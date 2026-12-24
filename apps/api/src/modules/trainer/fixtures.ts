@@ -6,8 +6,8 @@ import { expect } from "vitest";
 import { startSession } from "../auth/session.js";
 import { fixture, trainerPhone } from "../owner/fixtures.js";
 
-export function classroom() {
-  const { app, call, schoolId } = fixture();
+export function classroom(options?: Parameters<typeof fixture>[0]) {
+  const { app, call, schoolId } = fixture(options);
   let number = 0;
   async function enroll(total = 3, name = "Ravi") {
     const phoneE164 = await trainerPhone();

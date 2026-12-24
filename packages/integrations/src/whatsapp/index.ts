@@ -1,10 +1,17 @@
-import { z } from "zod";
-import { FakeWhatsapp } from "./fake.js";
+import { whatsappDriverName } from "./config.js";
+import { FakeWhatsapp, fakeWebhook } from "./fake.js";
 import { MetaWhatsapp } from "./meta.js";
 import type { WhatsappDriver } from "./types.js";
 
+export { type WhatsappServer, whatsappDriverName, whatsappServer } from "./config.js";
 export { openWhatsapp, sealWhatsapp, whatsappDigest } from "./crypto.js";
-export { templateDefinitions, templateValues } from "./templates.js";
+export { verifyWhatsappSignature, whatsappSignature } from "./signature.js";
+export {
+  ownerConfirmation,
+  templateDefinitions,
+  templateValues,
+  templateVersion,
+} from "./templates.js";
 export {
   type Health,
   type ProviderAccount,
@@ -12,15 +19,14 @@ export {
   type WhatsappDriver,
   WhatsappError,
 } from "./types.js";
-export { FakeWhatsapp, MetaWhatsapp };
-
-export function whatsappDriverName(env = process.env) {
-  const name = z
-    .enum(["fake", "meta"])
-    .parse(env.WHATSAPP_DRIVER ?? (env.NODE_ENV === "production" ? undefined : "fake"));
-  if (env.NODE_ENV === "test" && name !== "fake") throw Error("Use fake WhatsApp in tests");
-  return name;
-}
+export {
+  type CallbackBatch,
+  type CallbackEvent,
+  callbackEventSchema,
+  callbackKey,
+  webhookBatches,
+} from "./webhook.js";
+export { FakeWhatsapp, fakeWebhook, MetaWhatsapp };
 
 export function whatsappDriver(env = process.env): WhatsappDriver {
   if (whatsappDriverName(env) === "fake") return new FakeWhatsapp();

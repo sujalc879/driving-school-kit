@@ -55,7 +55,23 @@ Set the working week and logo in Settings. Add a course with the 25 default less
 
 Follow the [isolated M4 walkthrough](docs/plans/M4-trainer-schedule.md#validation-and-acceptance) with the [emulator and disposable services](docs/ANDROID.md). As Suresh, open Ravi’s 7 AM class, tick a lesson, then tap **Undo** within 60 seconds. Mark an absence the following morning and check that the count is unchanged. Agree on a new time in the fixture and check the owner’s Schedule. **Home** lists clashes that an owner can move or cancel.
 
-The worker fills the next seven working days at 12:30 AM IST. Classroom messages are stored for inspection and pushes use the fake driver. No external delivery is required.
+The worker fills the next seven working days at 12:30 AM IST. Lesson messages are skipped until the school connects WhatsApp, and pushes use the fake driver. No external delivery is required.
+
+## Try WhatsApp delivery
+
+Everything here is simulated. Nothing reaches Meta or a phone. Set up a fresh pair as in the [M7 walkthrough](docs/plans/M7-whatsapp.md#validation-and-acceptance), with random `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` values shared by the API and the helper. Sign in as `owner1@example.test`.
+
+Open **Settings → WhatsApp settings → Simulate connection**, then **Start test**. Run the helper to play the people outside the app. It signs each event, posts it to the local webhook and refuses any other environment.
+
+```sh
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts confirm   # answers the owner test
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts read      # Aarav reads the lesson update
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts fail      # Aarav's receipt can't be delivered
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts stop      # Aarav sends STOP
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts inspect   # statuses and counts only
+```
+
+Tick a lesson for Aarav Demo and wait 60 seconds before `read`. Record a payment and wait for **Sent** before `fail`, then use **Resend** on Home. Real delivery needs the Meta setup in the [build guide](docs/BUILD_GUIDE.md) and a separate, authorized test.
 
 ## Try fee collection reports
 
@@ -67,7 +83,7 @@ Select **Export Excel** or **Export PDF**. When ready, download on web or open t
 
 Use the [M5 disposable walkthrough](docs/plans/M5-money-receipts.md#validation-and-acceptance) for a clean counter, synthetic logo and private login for `owner-m5@example.test`. Keep the API, worker and Redis running. On an existing checkout deploy the reviewed migration before starting M5 services. Install Chromium once before offline tests. The [bundled Noto fonts](apps/worker/assets/fonts/README.md) need no network at render time.
 
-In **Students → Ravi → Record payment**, enter ₹2,000 cash. Check the balance, wait for the original PDF, then download it or dismiss the share sheet without sending. Void with a reason and check both PDFs and the Home totals. The demo owners created by `pnpm db:seed` already have issued numbers. Their next receipt will differ from the fresh walkthrough. M5 records message eligibility only. Keep WhatsApp and push on fake drivers.
+In **Students → Ravi → Record payment**, enter ₹2,000 cash. Check the balance, wait for the original PDF, then download it or dismiss the share sheet without sending. Void with a reason and check both PDFs and the Home totals. The demo owners created by `pnpm db:seed` already have issued numbers. Their next receipt will differ from the fresh walkthrough. Receipt messages need a [connected number](#try-whatsapp-delivery). Keep WhatsApp and push on fake drivers.
 
 The local API and worker resolve `STORAGE_LOCAL_DIR` from the workspace root. Use a private shared directory. For deployment configure a private, encrypted, versioned bucket and runtime identity with read and conditional write access, including `s3:GetBucketVersioning` and `s3:GetObjectVersion`. Limit deletion to logos. Receipt files must be retained. Tests inject a fake SDK. No live bucket is required.
 

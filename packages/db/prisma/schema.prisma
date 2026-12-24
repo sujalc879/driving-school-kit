@@ -155,6 +155,8 @@ model School {
   deviceTokens      DeviceToken[]
   whatsappAccount   WhatsappAccount?
   whatsappTemplates WhatsappTemplate[]
+  whatsappAttempts  WhatsappAttempt[]
+  whatsappCallbacks WhatsappCallback[]
   courses           Course[]
   courseLessons     CourseLesson[]
   students          Student[]
@@ -173,7 +175,7 @@ model School {
 }
 
 model User {
-  reportExports ReportExport[]
+  reportExports      ReportExport[]
   slotChanges        EnrollmentSlotChange[]
   pushEvents         PushEvent[]
   id                 String                 @id @default(uuid()) @db.Uuid
@@ -198,6 +200,7 @@ model User {
   classSessions      ClassSession[]     @relation("SessionTrainer")
   changedSessions    ClassSession[]     @relation("SessionChangedBy")
   recordedPayments   Payment[]
+  whatsappAttempts   WhatsappAttempt[]
 
   @@unique([schoolId, id])
   @@index([schoolId, role, isActive])
@@ -263,11 +266,82 @@ model WhatsappAccount {
   connectedAt      DateTime?             @map("connected_at") @db.Timestamptz(6)
   lastCheckedAt    DateTime?             @map("last_checked_at") @db.Timestamptz(6)
   createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// The signup attempt that verified this WABA and number. It changes only with the assignment.
+  generationId     String?               @map("generation_id") @db.Uuid
+  driver           String?
+  billingStatus    String                @default("unknown") @map("billing_status")
+  testPassedAt     DateTime?             @map("test_passed_at") @db.Timestamptz(6)
+  healthDueAt      DateTime?             @map("health_due_at") @db.Timestamptz(6)
 
-  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  school     School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  generation WhatsappAttempt?   @relation("AccountGeneration", fields: [schoolId, generationId], references: [schoolId, id], onDelete: Restrict)
+  callbacks  WhatsappCallback[]
 
   @@unique([schoolId, id])
+  @@index([schoolId, generationId])
   @@map("whatsapp_accounts")
+}
+
+/// One Embedded Signup or one owner test. `inputEnc` holds a secret only while a stage still needs it.
+model WhatsappAttempt {
+  id              String    @id @default(uuid()) @db.Uuid
+  schoolId        String    @map("school_id") @db.Uuid
+  ownerId         String    @map("owner_id") @db.Uuid
+  sessionId       String    @map("session_id") @db.Uuid
+  clientRequestId String    @map("client_request_id") @db.Uuid
+  kind            String
+  stage           String    @default("pending")
+  generationId    String?   @map("generation_id") @db.Uuid
+  stateHash       String    @map("state_hash")
+  inputDigest     String?   @map("input_digest")
+  inputEnc        String?   @map("input_enc")
+  claimId         String?   @map("claim_id") @db.Uuid
+  claimedAt       DateTime? @map("claimed_at") @db.Timestamptz(6)
+  errorCode       String?   @map("error_code")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  school     School             @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  owner      User               @relation(fields: [schoolId, ownerId], references: [schoolId, id], onDelete: Restrict)
+  generation WhatsappAttempt?   @relation("TestGeneration", fields: [schoolId, generationId], references: [schoolId, id], onDelete: Restrict)
+  tests      WhatsappAttempt[]  @relation("TestGeneration")
+  accounts   WhatsappAccount[]  @relation("AccountGeneration")
+  callbacks  WhatsappCallback[]
+  messages   Message[]
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, clientRequestId])
+  @@index([schoolId, ownerId])
+  @@index([schoolId, generationId])
+  @@index([schoolId, stage, createdAt])
+  @@index([schoolId, expiresAt])
+  @@map("whatsapp_attempts")
+}
+
+/// One signed webhook event. The payload is erased once its effects are applied.
+model WhatsappCallback {
+  id           String    @id @default(uuid()) @db.Uuid
+  schoolId     String    @map("school_id") @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  generationId String    @map("generation_id") @db.Uuid
+  eventKey     String    @map("event_key")
+  kind         String
+  status       String    @default("pending")
+  payloadEnc   String?   @map("payload_enc")
+  errorCode    String?   @map("error_code")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt  DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  school     School          @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  account    WhatsappAccount @relation(fields: [schoolId, accountId], references: [schoolId, id], onDelete: Restrict)
+  generation WhatsappAttempt @relation(fields: [schoolId, generationId], references: [schoolId, id], onDelete: Restrict)
+
+  @@unique([schoolId, id])
+  @@unique([schoolId, generationId, eventKey])
+  @@index([schoolId, accountId])
+  @@index([schoolId, status, createdAt])
+  @@map("whatsapp_callbacks")
 }
 
 model WhatsappTemplate {
@@ -329,6 +403,8 @@ model Student {
   name              String
   phoneE164         String    @map("phone_e164")
   waUserId          String?   @map("wa_user_id")
+  /// The WABA that scopes `waUserId`. An identity from another business never matches.
+  waWabaId          String?   @map("wa_waba_id")
   dob               DateTime  @db.Date
   whatsappOptIn     Boolean   @default(false) @map("whatsapp_opt_in")
   optInAt           DateTime? @map("opt_in_at") @db.Timestamptz(6)
@@ -575,10 +651,29 @@ model Message {
   sendAfter      DateTime?        @map("send_after") @db.Timestamptz(6)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  school  School   @relation(fields: [schoolId], references: [id], onDelete: Restrict)
-  student Student? @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Cascade)
+  /// The sender, recipient and wording chosen when the event happened.
+  generationId      String?   @map("generation_id") @db.Uuid
+  recipientDigest   String?   @map("recipient_digest")
+  templateVersion   Int?      @map("template_version")
+  attemptNo         Int?      @map("attempt_no")
+  retryOfId         String?   @map("retry_of_id") @db.Uuid
+  clientRequestId   String?   @map("client_request_id") @db.Uuid
+  claimId           String?   @map("claim_id") @db.Uuid
+  claimedAt         DateTime? @map("claimed_at") @db.Timestamptz(6)
+  /// Set just before the provider call. A row that has it is never sent again without a definite rejection.
+  dispatchStartedAt DateTime? @map("dispatch_started_at") @db.Timestamptz(6)
+  uncertainAt       DateTime? @map("uncertain_at") @db.Timestamptz(6)
+
+  school     School           @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+  student    Student?         @relation(fields: [schoolId, studentId], references: [schoolId, id], onDelete: Cascade)
+  generation WhatsappAttempt? @relation(fields: [schoolId, generationId], references: [schoolId, id], onDelete: Restrict)
+  retryOf    Message?         @relation("MessageRetry", fields: [schoolId, retryOfId], references: [schoolId, id], onDelete: NoAction)
+  retry      Message?         @relation("MessageRetry")
 
   @@unique([schoolId, id])
+  @@unique([schoolId, retryOfId])
+  @@unique([schoolId, clientRequestId])
+  @@index([schoolId, generationId])
   @@index([schoolId, studentId, createdAt])
   @@index([schoolId, status, sendAfter])
   @@index([schoolId, relatedType, relatedId])

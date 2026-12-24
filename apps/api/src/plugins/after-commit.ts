@@ -1,17 +1,20 @@
 import type { Tx } from "@ds/db";
-import type { ReceiptJob, ReportJob } from "@ds/shared/contract";
+import { whatsappDestination } from "@ds/shared";
+import type { ReceiptJob, ReportJob, WaJob } from "@ds/shared/contract";
+import { now } from "@ds/shared/time";
 import { Queue } from "bullmq";
 import type { FastifyInstance } from "fastify";
 
-type Job = { schoolId: string; eventId: string } | ReceiptJob | ReportJob;
-export type Publish = (job: Job) => Promise<void>;
+type Job = { schoolId: string; eventId: string } | ReceiptJob | ReportJob | WaJob;
+type Entry = { job: Job; sendAfter?: Date };
+export type Publish = (job: Job, sendAfter?: Date) => Promise<void>;
 
 // Scope the list to a single transaction, including when a calendar write retries.
 // PostgreSQL remains the durable source if the process exits or Redis is down.
-const batches = new WeakMap<Tx, Job[]>();
+const batches = new WeakMap<Tx, Entry[]>();
 
 export async function collectJobs<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
-  const events: Job[] = [];
+  const events: Entry[] = [];
   batches.set(tx, events);
   try {
     return { result: await work(tx), events };
@@ -21,10 +24,13 @@ export async function collectJobs<T>(tx: Tx, work: (tx: Tx) => Promise<T>) {
 }
 
 export function enqueueReceipt(tx: Tx, job: ReceiptJob) {
-  batches.get(tx)?.push(job);
+  batches.get(tx)?.push({ job });
 }
 export function enqueueReport(tx: Tx, job: ReportJob) {
-  batches.get(tx)?.push(job);
+  batches.get(tx)?.push({ job });
+}
+export function enqueueWhatsapp(tx: Tx, job: WaJob, sendAfter?: Date) {
+  batches.get(tx)?.push({ job, sendAfter });
 }
 export async function enqueuePush(
   tx: Tx,
@@ -54,30 +60,36 @@ export async function enqueuePush(
     select: { id: true },
   });
   const events = batches.get(tx);
-  for (const row of rows) events?.push({ schoolId: source.schoolId, eventId: row.id });
+  for (const row of rows) events?.push({ job: { schoolId: source.schoolId, eventId: row.id } });
 }
 
+export async function publishAll(events: Entry[], publish: Publish) {
+  const sent = await Promise.allSettled(
+    events.map(async ({ job, sendAfter }) => (sendAfter ? publish(job, sendAfter) : publish(job))),
+  );
+  if (sent.some((job) => job.status === "rejected")) console.warn("Outbox enqueue deferred");
+}
 export async function afterCommit<T>(
-  work: () => Promise<{ result: T; events: Job[] }>,
+  work: () => Promise<{ result: T; events: Entry[] }>,
   publish: Publish,
 ) {
   const { result, events } = await work();
-  const sent = await Promise.allSettled(events.map(async (event) => publish(event)));
-  if (sent.some((job) => job.status === "rejected")) console.warn("Outbox enqueue deferred");
+  await publishAll(events, publish);
   return result;
 }
 function destination(job: Job) {
   if ("exportId" in job) return { name: "reports", task: "report.export", jobId: job.exportId };
   if ("receiptFileId" in job)
     return { name: "receipts", task: "receipt.render", jobId: job.receiptFileId };
-  return { name: "classroom", task: "push.send", jobId: job.eventId };
+  if ("eventId" in job) return { name: "classroom", task: "push.send", jobId: job.eventId };
+  return { name: "whatsapp", ...whatsappDestination(job) };
 }
 export function publisher(app: FastifyInstance): Publish {
   const queues = new Map<string, Queue>();
   app.addHook("onClose", async () => {
     await Promise.all([...queues.values()].map((queue) => queue.close()));
   });
-  return async (job: Job) => {
+  return async (job, sendAfter) => {
     if (process.env.NODE_ENV === "test") return;
     const { name, task, jobId } = destination(job);
     let queue = queues.get(name);
@@ -97,6 +109,7 @@ export function publisher(app: FastifyInstance): Publish {
     try {
       await queue.add(task, job, {
         jobId,
+        delay: sendAfter ? Math.max(0, +sendAfter - +now()) : 0,
         attempts: 3,
         backoff: { type: "exponential", delay: 30000 },
         removeOnComplete: true,

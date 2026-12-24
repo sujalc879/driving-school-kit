@@ -4,7 +4,7 @@ import { FORBIDDEN, SCHOOL_READ_ONLY } from "@ds/shared/errors";
 import { isSchoolReadOnly } from "@ds/shared/schools";
 import { now } from "@ds/shared/time";
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { afterCommit, collectJobs, publisher } from "./after-commit.js";
+import { afterCommit, collectJobs, type Publish } from "./after-commit.js";
 import { AppError } from "./errors.js";
 
 declare module "fastify" {
@@ -47,7 +47,7 @@ async function requireWritable(tx: Tx, id: string, lock: boolean) {
   }
 }
 
-export function installSchoolContext(app: FastifyInstance, publish = publisher(app)) {
+export function installSchoolContext(app: FastifyInstance, publish: Publish) {
   app.decorateRequest("withSchool", function <
     T,
   >(this: FastifyRequest, fn: (tx: Tx) => Promise<T>, options?: TransactionOptions) {

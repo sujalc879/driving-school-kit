@@ -87,6 +87,7 @@ it("grants runtime access only through the scoped tenant and platform policies",
     const policies = rows.filter((p) => p.tablename === table);
     const expected = ["tenant_isolation", "platform_access"];
     if (table === "users") expected.push("auth_lookup_user");
+    if (table === "whatsapp_accounts") expected.push("whatsapp_lookup_account");
     expect(policies.map((p) => p.policyname).sort(), table).toEqual(expected.sort());
     const tenant = policies.find((p) => p.policyname === "tenant_isolation");
     expect(tenant, table).toMatchObject({ roles: ["app_user"], cmd: "ALL" });
@@ -106,9 +107,15 @@ it("grants runtime access only through the scoped tenant and platform policies",
     cmd: "SELECT",
     qual: expect.stringContaining("app.auth_lookup_login"),
   });
+  expect(rows.find((p) => p.policyname === "whatsapp_lookup_account")).toMatchObject({
+    tablename: "whatsapp_accounts",
+    roles: ["app_owner"],
+    cmd: "SELECT",
+    qual: expect.stringContaining("app.whatsapp_lookup_phone"),
+  });
 });
 
-it("keeps runtime roles unprivileged and restricts login lookup to the application", async () => {
+it("keeps runtime roles unprivileged and restricts both lookups to the application", async () => {
   const roles = await db.query(`
     SELECT rolname AS name, rolsuper AS superuser, rolbypassrls AS bypass
     FROM pg_roles WHERE rolname IN ('app_user','app_admin','app_owner') ORDER BY rolname
@@ -132,28 +139,36 @@ it("keeps runtime roles unprivileged and restricts login lookup to the applicati
     user_history: false,
     admin_history: false,
   });
-  const login = await db.query(`
+  for (const signature of ["public.auth_find_user(text)", "public.whatsapp_find_school(text)"]) {
+    const lookup = await db.query(
+      `
     SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS settings,
            has_function_privilege('app_user', p.oid, 'EXECUTE') AS runtime,
            has_function_privilege('app_admin', p.oid, 'EXECUTE') AS platform,
            EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f',p.proowner)))
                    WHERE grantee = 0 AND privilege_type = 'EXECUTE') AS public
-    FROM pg_proc p WHERE p.oid = to_regprocedure('public.auth_find_user(text)')
-  `);
-  expect(login.rows[0]).toEqual({
-    definer: true,
-    owner: "app_owner",
-    runtime: true,
-    platform: false,
-    public: false,
-    settings: ["search_path=pg_catalog, pg_temp"],
-  });
+    FROM pg_proc p WHERE p.oid = to_regprocedure($1)
+  `,
+      [signature],
+    );
+    expect(lookup.rows[0], signature).toEqual({
+      definer: true,
+      owner: "app_owner",
+      runtime: true,
+      platform: false,
+      public: false,
+      settings: ["search_path=pg_catalog, pg_temp"],
+    });
+  }
   await db.query("BEGIN");
   try {
     await db.query("SELECT set_config('app.auth_lookup_login', 'prior@example.test', true)");
     await db.query("SELECT id FROM public.auth_find_user($1)", ["owner1@example.test"]);
-    const restored = await db.query("SELECT current_setting('app.auth_lookup_login') AS login");
-    expect(restored.rows[0]).toEqual({ login: "prior@example.test" });
+    await db.query("SELECT set_config('app.whatsapp_lookup_phone', 'prior-phone', true)");
+    await db.query("SELECT public.whatsapp_find_school($1)", ["phone-unknown"]);
+    const restored = await db.query(`SELECT current_setting('app.auth_lookup_login') AS login,
+      current_setting('app.whatsapp_lookup_phone') AS phone`);
+    expect(restored.rows[0]).toEqual({ login: "prior@example.test", phone: "prior-phone" });
   } finally {
     await db.query("ROLLBACK");
   }
@@ -198,6 +213,13 @@ it("keeps linked tenant records in the same school", async () => {
     "receipt_files:school_id, payment_id:payments",
     "report_exports:school_id, requested_by:users",
     "messages:school_id, student_id:students",
+    "messages:school_id, generation_id:whatsapp_attempts",
+    "messages:school_id, retry_of_id:messages",
+    "whatsapp_accounts:school_id, generation_id:whatsapp_attempts",
+    "whatsapp_attempts:school_id, owner_id:users",
+    "whatsapp_attempts:school_id, generation_id:whatsapp_attempts",
+    "whatsapp_callbacks:school_id, account_id:whatsapp_accounts",
+    "whatsapp_callbacks:school_id, generation_id:whatsapp_attempts",
   ];
   expect(
     tenantLinks
@@ -211,7 +233,7 @@ it("keeps linked tenant records in the same school", async () => {
   ).toEqual(expectedLinks.sort());
 });
 
-it("retains the trainer exclusion and both partial unique indexes", async () => {
+it("retains the trainer exclusion and every partial unique index", async () => {
   expect((await db.query("SELECT 1 FROM pg_extension WHERE extname = 'btree_gist'")).rowCount).toBe(
     1,
   );
@@ -227,7 +249,8 @@ it("retains the trainer exclusion and both partial unique indexes", async () => 
   expect(definition).toContain("'completed'");
   const indexes = await db.query(`
     SELECT indexrelid::regclass::text AS name, pg_get_indexdef(indexrelid) AS definition
-    FROM pg_index WHERE indrelid IN ('public.class_sessions'::regclass, 'public.users'::regclass)
+    FROM pg_index WHERE indrelid IN
+      ('public.class_sessions'::regclass, 'public.users'::regclass, 'public.students'::regclass)
       AND indisvalid AND indisready AND indisunique AND indpred IS NOT NULL
   `);
   expect(indexes.rows).toEqual(
@@ -241,6 +264,12 @@ it("retains the trainer exclusion and both partial unique indexes", async () => 
       {
         name: "users_one_owner_per_school",
         definition: expect.stringContaining("(school_id) WHERE (role = 'owner'"),
+      },
+      {
+        name: "students_wa_identity_key",
+        definition: expect.stringMatching(
+          /\(school_id, wa_waba_id, wa_user_id\) WHERE .*wa_waba_id IS NOT NULL.*archived_at IS NULL/,
+        ),
       },
     ]),
   );
@@ -275,6 +304,21 @@ it("retains the validated business checks and active history and scope triggers"
       "report_exports_file_check",
       "push_events_kind_check",
       "messages_outbound_key_check",
+      "messages_claim_check",
+      "messages_uncertain_check",
+      "messages_student_delivery_check",
+      "messages_owner_test_check",
+      "students_wa_identity_check",
+      "whatsapp_accounts_billing_check",
+      "whatsapp_accounts_driver_check",
+      "whatsapp_accounts_assignment_check",
+      "whatsapp_accounts_connected_check",
+      "whatsapp_attempts_stage_check",
+      "whatsapp_attempts_claim_check",
+      "whatsapp_attempts_outcome_check",
+      "whatsapp_attempts_secret_check",
+      "whatsapp_callbacks_kind_check",
+      "whatsapp_callbacks_state_check",
     ]),
   );
   const triggers = await db.query<{ name: string; function: string }>(`
@@ -294,7 +338,7 @@ it("retains the validated business checks and active history and scope triggers"
   );
 });
 
-it("restricts the validated push kind check to classroom, receipt and report events", async () => {
+it("restricts the validated push kind check to known events", async () => {
   const { rows } = await db.query<{
     definition: string;
   }>(`SELECT pg_get_constraintdef(oid) AS definition
@@ -305,5 +349,7 @@ it("restricts the validated push kind check to classroom, receipt and report eve
     "'schedule_failed'",
     "'receipt_failed'",
     "'report_failed'",
+    "'message_failed'",
+    "'whatsapp_action_needed'",
   ]);
 });

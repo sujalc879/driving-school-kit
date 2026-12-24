@@ -90,3 +90,44 @@ export class FakeWhatsapp implements WhatsappDriver {
     };
   }
 }
+
+const seconds = (at: Date) => String(Math.floor(+at / 1000));
+
+/** Meta-shaped webhook parts for tests and local simulation. Never real traffic. */
+export const fakeWebhook = {
+  message(
+    at: Date,
+    from: { phone?: string; userId?: string },
+    text: string,
+    id: string = randomUUID(),
+  ) {
+    return {
+      id: `wamid.in.${id}`,
+      timestamp: seconds(at),
+      type: "text",
+      from: from.phone?.slice(1),
+      from_user_id: from.userId,
+      text: { body: text },
+    };
+  },
+  status(at: Date, status: object) {
+    return { timestamp: seconds(at), ...status };
+  },
+  envelope(
+    account: { wabaId: string | null; phoneNumberId: string | null },
+    value: { messages?: object[]; statuses?: object[]; contacts?: object[] },
+    field = "messages",
+  ) {
+    const metadata = {
+      display_phone_number: "919999900000",
+      phone_number_id: account.phoneNumberId,
+    };
+    return {
+      id: account.wabaId,
+      changes: [{ field, value: { messaging_product: "whatsapp", metadata, ...value } }],
+    };
+  },
+  body(...entry: object[]) {
+    return JSON.stringify({ object: "whatsapp_business_account", entry });
+  },
+};

@@ -1,4 +1,4 @@
-import { receiptJobSchema } from "@ds/shared/contract";
+import { receiptJobSchema, type WaSendJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
@@ -32,13 +32,13 @@ export async function restoreSweep(queue: Queue, scan: () => Promise<void>) {
 }
 
 type Scan = (at: Date) => Promise<void>;
-export async function scanOutbox(receipts: Scan, reports: Scan) {
+export async function scanOutbox(...scans: Scan[]) {
   const at = now();
-  const results = await Promise.allSettled([receipts(at), reports(at)]);
+  const results = await Promise.allSettled(scans.map((scan) => scan(at)));
   if (results.some((result) => result.status === "rejected")) throw Error("Outbox scan failed");
 }
 
-export async function startReceipts(reports: Scan) {
+export async function startReceipts(others: Scan[], send: (job: WaSendJob) => Promise<void>) {
   const connection = { url: z.url().parse(process.env.REDIS_URL), connectTimeout: 2000 };
   let started = false;
   const queue = new Queue("receipts", {
@@ -58,7 +58,7 @@ export async function startReceipts(reports: Scan) {
     await queue.close();
     throw error;
   }
-  const scan = () => scanOutbox((at) => sweepReceipts(queue, at), reports);
+  const scan = () => scanOutbox((at) => sweepReceipts(queue, at), ...others);
   const worker = new Worker<unknown>(
     "receipts",
     async (job) => {
@@ -69,7 +69,13 @@ export async function startReceipts(reports: Scan) {
         }
         const data = receiptJobSchema.parse(job.data);
         if (job.name !== "receipt.render" || job.id !== data.receiptFileId) throw Error();
-        await renderReceipt(data, undefined, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+        const message = await renderReceipt(
+          data,
+          undefined,
+          job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+        );
+        // The receipt is ready either way. The sweeper adds a send that Redis refuses.
+        if (message) await send(message).catch(warn);
       } catch {
         throw Error("Receipt job failed");
       }

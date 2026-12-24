@@ -94,7 +94,7 @@ it("numbers twenty competing payments without gaps", async () => {
     for (const count of [
       await tx.payment.count(),
       await tx.receiptFile.count(),
-      await tx.message.count({ where: { relatedType: "m5_payment" } }),
+      await tx.message.count({ where: { relatedType: "m7_payment" } }),
       await tx.auditLog.count({ where: { entity: "payment", action: "create" } }),
     ])
       expect(count).toBe(20);

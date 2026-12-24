@@ -137,8 +137,11 @@ export const ui = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 13,
+    paddingVertical: 8,
     borderColor: "#8da69b",
     minHeight: 48,
+    // Long labels wrap instead of running off a phone screen.
+    maxWidth: "100%",
     justifyContent: "center",
     backgroundColor: "white",
   },

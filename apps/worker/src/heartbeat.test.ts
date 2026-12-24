@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
 import { registerSweep, restoreSweep, scanOutbox } from "./receipts/queue.js";
 import { registerSchedule } from "./schedule.js";
+import { registerHealth, restoreHealth } from "./whatsapp/sweep.js";
 
 it("processes a heartbeat and registers its scheduler once", async () => {
   const { queue, worker } = await startHeartbeat(`heartbeat-test-${randomUUID()}`, 200);
@@ -18,6 +19,19 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await registerSweep(queue);
     await registerSweep(queue);
     expect(await queue.getJobSchedulersCount()).toBe(3);
+    await registerHealth(queue);
+    await registerHealth(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(4);
+    expect(await queue.getJobScheduler("whatsapp.hourly")).toMatchObject({
+      pattern: "0 * * * *",
+      tz: "UTC",
+    });
+    // Redis lost the hourly check while the worker kept running.
+    await queue.removeJobScheduler("whatsapp.hourly");
+    await restoreHealth(queue);
+    await restoreHealth(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(4);
+    await queue.removeJobScheduler("whatsapp.hourly");
     const receipts = vi.fn(async (_at: Date) => {});
     const reports = vi.fn(async (_at: Date) => {});
     const scan = () => scanOutbox(receipts, reports);

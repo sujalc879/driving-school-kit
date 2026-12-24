@@ -19,6 +19,7 @@ import {
   makeReportExport,
   makeSchool,
   makeStudent,
+  makeWhatsapp,
   resetTestDb,
 } from "./helpers.js";
 import { tenantTables } from "./tables.js";
@@ -67,9 +68,16 @@ async function seedRlsRows(schoolId: string) {
         appVersion: "0.0.0",
       },
     });
-    await tx.whatsappAccount.create({ data: { schoolId } });
-    await tx.whatsappTemplate.create({
-      data: { schoolId, name: "lesson_completed", language: "en" },
+    const account = await makeWhatsapp(tx, schoolId, instant);
+    await tx.whatsappCallback.create({
+      data: {
+        schoolId,
+        accountId: account.id,
+        generationId: account.generationId ?? "",
+        eventKey: `message:${schoolId}`,
+        kind: "message",
+        payloadEnc: "v1.synthetic",
+      },
     });
     await tx.classSession.create({
       data: {
@@ -474,7 +482,7 @@ it("preserves seeded payments, void receipt files and fixture counts when seed i
   expect(await counts()).toEqual(before);
 });
 
-it("accepts existing and receipt alerts and refuses an unknown kind", async () => {
+it("accepts every known alert and refuses an unknown kind", async () => {
   const add = (kind: string) =>
     withSchool(schoolA, async (tx) => {
       const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
@@ -483,7 +491,15 @@ it("accepts existing and receipt alerts and refuses an unknown kind", async () =
         data: { schoolId: schoolA, recipientId: owner.id, sourceId: source.id, kind },
       });
     });
-  for (const kind of ["new_student", "schedule_changed", "schedule_failed", "receipt_failed"])
+  for (const kind of [
+    "new_student",
+    "schedule_changed",
+    "schedule_failed",
+    "receipt_failed",
+    "report_failed",
+    "message_failed",
+    "whatsapp_action_needed",
+  ])
     await add(kind);
   await expect(add("unknown")).rejects.toThrow(/push_events_kind_check/);
 });

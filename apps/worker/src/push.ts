@@ -12,7 +12,17 @@ const kindSchema = z.enum([
   "schedule_failed",
   "receipt_failed",
   "report_failed",
+  "message_failed",
+  "whatsapp_action_needed",
 ]);
+// Alerts about the school's records go only to its owner and only for their own source.
+const ownerAlerts: Partial<Record<z.infer<typeof kindSchema>, string>> = {
+  schedule_failed: "enrollment",
+  receipt_failed: "receipt_file",
+  report_failed: "report_export",
+  message_failed: "message",
+  whatsapp_action_needed: "whatsapp_account",
+};
 const classAction = z.object({ sessionId: z.uuid(), enrollmentId: z.uuid() });
 const assignee = z.object({ trainerId: z.uuid() });
 
@@ -47,18 +57,10 @@ async function recipientEvent(tx: Tx, id: string, at: Date) {
   )
     return;
   const event = { eventId: id, recipientId, kind: kindSchema.parse(kind) };
-  if (kind === "report_failed") {
-    if (recipient.role === "owner" && source.entity === "report_export" && source.action === kind)
+  const alertEntity = ownerAlerts[event.kind];
+  if (alertEntity) {
+    if (recipient.role === "owner" && source.entity === alertEntity && source.action === kind)
       return event;
-    return;
-  }
-  if (kind === "receipt_failed") {
-    if (recipient.role === "owner" && source.entity === "receipt_file" && source.action === kind)
-      return event;
-    return;
-  }
-  if (kind === "schedule_failed") {
-    if (recipient.role === "owner" && source.action === "schedule_failed") return event;
     return;
   }
   if (recipient.role !== "trainer") return;

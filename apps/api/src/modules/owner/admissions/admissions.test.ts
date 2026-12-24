@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { withSchool } from "@ds/db";
+import { makeWhatsapp } from "@ds/db/test";
 import {
   type Admission,
   admittedSchema,
@@ -319,9 +320,7 @@ it("admits with or without money atomically and rejects changed financial intent
       await tx.pushEvent.count(),
       await tx.auditLog.count({ where: { entity: "payment" } }),
     ]);
-  await withSchool(schoolId, (tx) =>
-    tx.whatsappAccount.create({ data: { schoolId, status: "connected" } }),
-  );
+  await withSchool(schoolId, (tx) => makeWhatsapp(tx, schoolId, now()));
   expect(
     (await post({ ...input, firstPayment: { ...firstPayment, amountPaise: 600001 } })).json().error
       .code,
@@ -358,7 +357,7 @@ it("admits with or without money atomically and rejects changed financial intent
   const message = await withSchool(schoolId, (tx) => tx.message.findFirstOrThrow());
   expect(message).toMatchObject({
     templateName: "admission_receipt",
-    relatedType: "m5_payment",
+    relatedType: "m7_payment",
     status: "queued",
     params: { balance: "₹4,000" },
   });

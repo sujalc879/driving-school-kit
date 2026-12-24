@@ -20,6 +20,18 @@ export function destination(state: SessionState) {
       return "/(auth)/login";
   }
 }
+// The mobile app opens this page in a browser that may be signed out. A fixed keyword,
+// never an address, says where to continue after sign-in.
+const handoff = "whatsapp";
+const whatsappPage = "/(owner)/settings/whatsapp";
+export function signInFrom(state: SessionState, path: string) {
+  if (state.next !== "signed_out" || path !== "/settings/whatsapp") return destination(state);
+  return { pathname: "/(auth)/login", params: { next: handoff } } as const;
+}
+export function continueTo(state: SessionState, next?: string) {
+  const owner = state.next === "signed_in" && state.role === "owner";
+  return owner && next === handoff ? whatsappPage : destination(state);
+}
 export function canOpenRole(state: SessionState, role: Role) {
   return state.next === "signed_in" && state.role === role;
 }

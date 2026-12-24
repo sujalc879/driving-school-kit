@@ -15,6 +15,7 @@ import { useOwner, useRows, useSettings, useWrite } from "../../../src/api/hooks
 import { useOnline } from "../../../src/api/hooks/payments";
 import { StudentForm } from "../../../src/owner/student-form";
 import { Choices, More, OwnerPage, State, ui } from "../../../src/owner/ui";
+import { MessageHistory } from "../../../src/owner/whatsapp/messages";
 import { Button, Notice, styles } from "../../../src/ui/forms";
 export default function Student() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -23,11 +24,14 @@ export default function Student() {
   return (
     <OwnerPage title="Student profile">
       <State query={student} />
-      {student.data && data && <Profile key={id} student={student.data} today={data.today} />}
+      {student.data && data && (
+        <Profile key={id} student={student.data} today={data.today} readOnly={data.readOnly} />
+      )}
     </OwnerPage>
   );
 }
-function Profile({ student: s, today }: { student: StudentDetail; today: string }) {
+type ProfileProps = { student: StudentDetail; today: string; readOnly: boolean };
+function Profile({ student: s, today, readOnly }: ProfileProps) {
   const [edit, setEdit] = useState(false),
     [confirm, setConfirm] = useState(false);
   const router = useRouter(),
@@ -81,6 +85,12 @@ function Profile({ student: s, today }: { student: StudentDetail; today: string 
         <Text style={styles.text}>
           WhatsApp · {s.optedOutAt ? "Opted out" : s.whatsappOptIn ? "Opted in" : "No consent"}
         </Text>
+        {s.optedOutAt && (
+          <Text style={ui.muted}>
+            This student sent STOP on {formatDate(istDate(new Date(s.optedOutAt)))}. They get no
+            more WhatsApp messages from this school.
+          </Text>
+        )}
         <View style={styles.row}>
           <Button
             label="Call"
@@ -93,6 +103,7 @@ function Profile({ student: s, today }: { student: StudentDetail; today: string 
       {s.enrollments.map((e) => (
         <Enrollment key={e.id} enrollment={e} archived={!!s.archivedAt} />
       ))}
+      <MessageHistory studentId={s.id} readOnly={readOnly} />
       {!s.archivedAt &&
         (confirm ? (
           <View style={styles.card}>

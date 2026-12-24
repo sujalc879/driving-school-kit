@@ -1,4 +1,6 @@
 import { dateOnly, isMinor, istDate } from "./calendar.ts";
+import type { WaJob } from "./contract/whatsapp.ts";
+
 export type Consent = {
   dob: Date;
   optedOutAt: Date | null;
@@ -24,8 +26,6 @@ export function skipReason(
   return connected ? null : "whatsapp_not_connected";
 }
 
-import type { WaJob } from "./contract/whatsapp.ts";
-
 export function whatsappDestination(job: WaJob) {
   if ("messageId" in job) return { task: "whatsapp.send", jobId: `send-${job.messageId}` };
   if ("callbackId" in job) return { task: "whatsapp.inbound", jobId: `inbound-${job.callbackId}` };
@@ -34,3 +34,23 @@ export function whatsappDestination(job: WaJob) {
 }
 
 export const studentMessageTypes = ["m7_payment", "m7_admission", "m7_tick"] as const;
+
+// Compare the whole text. Ignore case, spaces and invisible formatting characters.
+const optOutWords = ["stop", "unsubscribe", "बंद"];
+export function isOptOut(text: string) {
+  return optOutWords.includes(
+    text
+      .normalize("NFC")
+      .replace(/[\s\p{Cf}]+/gu, "")
+      .toLowerCase(),
+  );
+}
+
+/** Read an owner test phrase, ignoring case, spaces and punctuation. Other text gives null. */
+export function challengeText(text: string) {
+  const compact = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  return /^TEST[A-Z0-9]{8}$/.test(compact) ? compact : null;
+}

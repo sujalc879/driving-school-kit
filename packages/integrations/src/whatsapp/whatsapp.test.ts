@@ -1,6 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { formatINR } from "@ds/shared";
 import { expect, it } from "vitest";
-import { openWhatsapp, sealWhatsapp, whatsappDigest } from "./index.js";
+import {
+  FakeWhatsapp,
+  MetaWhatsapp,
+  openWhatsapp,
+  type SendInput,
+  sealWhatsapp,
+  templateDefinitions,
+  templateValues,
+  WhatsappError,
+  whatsappDigest,
+  whatsappDriver,
+  whatsappServer,
+} from "./index.js";
 
 it("binds ciphertext to its school, purpose and attempt", () => {
   const key = randomBytes(32).toString("base64");
@@ -11,14 +24,17 @@ it("binds ciphertext to its school, purpose and attempt", () => {
   expect(ciphertext).not.toContain(value);
   expect(sealWhatsapp(value, school, "token", attempt, key)).not.toBe(ciphertext);
   expect(openWhatsapp(ciphertext, school, "token", attempt, key)).toBe(value);
-  for (const [_data, _tenant, _purpose, _id, _k] of [
+  // Match the cause, so an unrelated error can't stand in for a rejected ciphertext.
+  for (const [data, tenant, purpose, id, secret] of [
     [ciphertext, randomUUID(), "token", attempt, key],
     [ciphertext, school, "pin", attempt, key],
     [ciphertext, school, "token", randomUUID(), key],
     [ciphertext, school, "token", attempt, randomBytes(32).toString("base64")],
     [`${ciphertext}!`, school, "token", attempt, key],
   ] as const)
-    expect(() => openWhatsapp(args[0], args[1], args[2], args[3], args[4])).toThrow();
+    expect(() => openWhatsapp(data, tenant, purpose, id, secret)).toThrow(
+      /unable to authenticate data|Invalid WhatsApp ciphertext/,
+    );
   expect(() => sealWhatsapp(value, school, "token", attempt, "bad")).toThrow();
   const digest = whatsappDigest(value, school, "phone", key);
   expect(digest).toMatch(/^[a-f0-9]{64}$/);
@@ -26,17 +42,6 @@ it("binds ciphertext to its school, purpose and attempt", () => {
   expect(whatsappDigest(value, randomUUID(), "phone", key)).not.toBe(digest);
   expect(whatsappDigest(value, school, "input", key)).not.toBe(digest);
 });
-
-import { formatINR } from "@ds/shared";
-import {
-  FakeWhatsapp,
-  MetaWhatsapp,
-  type SendInput,
-  templateDefinitions,
-  templateValues,
-  WhatsappError,
-  whatsappDriver,
-} from "./index.js";
 
 const account = { wabaId: "33", phoneNumberId: "44", token: randomUUID() };
 const config = { appId: "55", appSecret: randomUUID(), graphVersion: "v99.1" };
@@ -132,6 +137,35 @@ it("defaults to isolated simulations, validates inputs and requires live configu
   await expect(
     fake.send(account, { ...receipt, documentUrl: "http://localhost/receipt" }),
   ).rejects.toThrow(WhatsappError);
+});
+
+it("refuses to serve live WhatsApp with a missing setting and shows no real ID in a simulation", () => {
+  const live = {
+    WHATSAPP_DRIVER: "meta",
+    META_APP_ID: "55",
+    META_APP_SECRET: "app-secret",
+    META_ES_CONFIG_ID: "66",
+    META_GRAPH_VERSION: "v25.0",
+    META_WEBHOOK_VERIFY_TOKEN: "verify",
+  };
+  expect(whatsappServer(live)).toEqual({
+    driver: "meta",
+    appSecret: "app-secret",
+    verifyToken: "verify",
+    signup: { appId: "55", configId: "66", graphVersion: "v25.0" },
+  });
+  for (const name of Object.keys(live).slice(1))
+    for (const value of [undefined, "", " "])
+      expect(() => whatsappServer({ ...live, [name]: value }), name).toThrow(
+        "Invalid WhatsApp configuration",
+      );
+  expect(() => whatsappServer({ NODE_ENV: "production" })).toThrow();
+  const simulated = whatsappServer({ ...live, WHATSAPP_DRIVER: "fake", META_APP_SECRET: "" });
+  expect(simulated).toMatchObject({
+    driver: "fake",
+    appSecret: undefined,
+    signup: { appId: "0", configId: "0" },
+  });
 });
 
 it("checks the app, both WABA permissions and phone membership before binding", async () => {
