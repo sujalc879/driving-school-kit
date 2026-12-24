@@ -16,7 +16,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-24 23:52 IST) Checked the 12 sections in order, eight shell examples for syntax, sample response and whitespace. Repeated `pnpm verify` with only the plan added. All 290 existing tests passed.
 - [x] (2026-12-25 00:22 IST) Owner approved all seven local steps including ADR-009 and the owner test. Rechecked test targets and service health.
 - [x] (2026-12-25 01:01 IST) Step 1. Defined contracts, consent checks, five templates and both drivers. Merged to `main` in pull request 9 with a failing typecheck. Repaired the encryption binding test in `packages/integrations/src/whatsapp/whatsapp.test.ts`. `pnpm verify` passed 303 tests: 27 shared, 20 integrations, 49 app, 76 DB, 80 API and 51 worker.
-- [ ] (2026-12-24 23:52 IST) Step 2. Rehearse the database upgrade, callback routing and recovery records.
+- [x] (2026-12-25 01:15 IST) Step 2. Added migration `20261224193910_m7_whatsapp`, `packages/db/src/whatsapp.ts`, database tests and factories. Rehearsed the upgrade from a seeded M6 database and a clean install on disposable pairs. Accepted ADR-009, added ADR-029 and updated Architecture. `pnpm verify` passed 312 tests.
 - [ ] (2026-12-24 23:52 IST) Step 3. Implement signed webhook intake and inbound processing.
 - [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
 - [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
@@ -36,6 +36,10 @@ The M4 and M5 message writers already populate the five business events. A queue
 
 The first version of Step 1 referred to an undeclared `args` in the encryption test. The assertion only expected any error, so the test passed at runtime on a `ReferenceError` while `tsc` failed. The test now matches the authentication error. The encryption itself was correct.
 
+Prisma generated an unrelated rewrite of the `schools.working_days` default. It was removed after review. `prisma migrate dev --create-only` refuses to warn without a terminal, so the migration was generated in a pseudo-terminal.
+
+Meta's documentation site is not reachable from the cloud container. Public search results of its reference pages name `contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id`, `system.user_id` and `system.previous_user_id`, and say that phone fields can be missing. No complete official example was read. Treat these shapes as unverified until live acceptance. The parser accepts every identifier as optional.
+
 ## Decision Log
 
 **2026-12-24 · Proposed for approval.** Follow Architecture “WhatsApp design” and ADR-009. Our company is the Tech Provider, the software provider that connects customers through Meta. Each school owns its WhatsApp Business Account (WABA), number, templates, token and direct Meta billing. Offer Embedded Signup v4, Meta's hosted connection process. Default to coexistence, which keeps the school's existing WhatsApp Business app available for replies. Also support an unused number. No company-wide sender, new inbox or admin send controls. Reserve the operator's SIM until its intended use is clear. Use only synthetic identifiers in development.
@@ -49,6 +53,12 @@ The first version of Step 1 referred to an undeclared `args` in the encryption t
 **2026-12-25 · Owner instruction.** Commit and push each finished step to `m7-whatsapp`. This replaces the earlier instruction to leave the work uncommitted. Open no pull request without a separate request. Work now runs in a Linux cloud container with Node 26.14.0, Postgres 17 and Redis 7 from the repository's compose file. The Android walkthrough still needs the owner's Mac.
 
 **2026-12-25 · Opt-out has no way back in M7.** Architecture keeps every opt-out in force and defines no opt-in keyword. Keep STOP permanent per school and student until the owner decides otherwise.
+
+**2026-12-25 · A callback needs no claim.** Its whole effect is one database transaction under the school lock, with no external call. A second worker waits for the lock and then finds the event processed. `whatsapp_callbacks` therefore omits the proposed `claim_id` and `claimed_at`.
+
+**2026-12-25 · The generation follows the assignment.** A signup that verifies the WABA and number already in use renews the token and keeps the existing `generation_id`. Late delivery reports still match and the owner test stays valid. Any other assignment uses its own signup attempt as the generation.
+
+**2026-12-25 · The database enforces the boundaries.** Check constraints require proof before `connected`, keep synthetic and live identifiers apart, erase secrets with their stage and define the exact shape of rows that can be sent. A partial unique index links one WhatsApp identity to one current student. `whatsapp_attempts.session_id` is not a foreign key, because sessions may be pruned while an attempt must remain as the generation.
 
 ## Outcomes & Retrospective
 
@@ -270,10 +280,12 @@ unset CLOCK_OVERRIDE META_APP_SECRET META_WEBHOOK_VERIFY_TOKEN
 
 At `75779e9` on 24 Dec 2026, all three test URLs were local `driving_school_test` with expected roles. Docker reported Postgres and Redis healthy. Biome checked 286 files, all six typechecks succeeded and all six uncached test tasks passed. The repeat run passed 21 shared, 13 integrations, 49 app, 76 DB, 80 API and 51 worker tests. These are baseline results. Add the first failing and passing assertion, migration evidence, suite totals, walkthrough results and limitations here as implementation proceeds.
 
+Step 2 rehearsals on 25 Dec 2026. Upgrade: the seven M6 migrations and seed, plus one disconnected account and six message rows typed `m4_tick`, `m5_payment` and `m5_admission`. After the eighth migration the fingerprint of those rows was unchanged, none had a new column set, and `inspect-demo` reported "each with three payments, one void, four snapshots and counters 1/2" before and after a second seed. Clean install: eight migrations, 23 tables and the same inspection result. The database suite grew from 76 to 84 tests.
+
 Sample proposed disconnected response, without credentials or a recipient.
 
 ```json
-{"status":"disconnected","reason":null,"displayName":null,"displayPhone":null,"quality":null,"lastCheckedAt":null,"templates":[],"billing":"unknown","test":"pending","failedCount":0,"readOnly":false,"driver":"fake","webUrl":"http://localhost:8084/settings/whatsapp"}
+{"schoolName":"Deccan Demo Driving School","status":"disconnected","reason":null,"displayName":null,"displayPhone":null,"quality":null,"lastCheckedAt":null,"templates":[],"billing":"unknown","test":"pending","failedCount":0,"readOnly":false,"driver":"fake","webUrl":"http://localhost:8084/settings/whatsapp"}
 ```
 
 ## Interfaces and Dependencies
@@ -314,6 +326,7 @@ type Challenge = { id: UUID; phrase: string; expiresAt: string }
 type TemplateName = "admission_receipt" | "admission_welcome" | "payment_receipt" | "lesson_completed" | "course_completed"
 type Template = { name: TemplateName; language: string; version: number; status: "pending" | "approved" | "rejected" | "paused" | "disabled"; reason: string | null }
 type WhatsappState = {
+  schoolName: string
   status: "disconnected" | "connecting" | "connected" | "action_needed"
   reason: string | null; displayName: string | null; displayPhone: string | null
   quality: string | null; lastCheckedAt: string | null; templates: Template[]
@@ -321,7 +334,7 @@ type WhatsappState = {
   failedCount: number; readOnly: boolean; driver: "fake" | "meta"; webUrl: string
 }
 type MessageView = {
-  id: UUID; studentId: UUID; createdAt: string; template: TemplateName
+  id: UUID; studentId: UUID; studentName?: string; createdAt: string; template: TemplateName
   status: "queued" | "skipped" | "sent" | "delivered" | "read" | "failed" | "uncertain" | "historical"
   reason: string | null; paymentId: UUID | null; canResend: boolean
 }

@@ -88,7 +88,7 @@ flowchart LR
 
 ## Data model (PostgreSQL)
 
-There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
+There are 23 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **enabled and forced**, and the tenant policy. The only exceptions are `users` and `auth_sessions`, where `school_id` is null for admins. Money is stored as integer paise. Times are `timestamptz`, stored in UTC and shown in Asia/Kolkata. A pure calendar date uses `date`.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
@@ -96,11 +96,13 @@ There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | users | id, school_id (null for admins), role (admin / owner / trainer), name, phone_e164 (unique), email (unique), password_hash, is_active, must_change_password, totp_secret_enc, totp_last_step (admins) | Login lookups go through a `SECURITY DEFINER` function, because login happens before any school context exists. |
 | auth_sessions | id, user_id, school_id, platform (web / android / ios), refresh_hash, created_at, last_used_at, expires_at, revoked_at | One row per logged-in device. Refresh tokens rotate; reuse of an old token revokes the session. |
 | device_tokens | school_id, user_id, session_id (nullable), platform, expo_push_token, app_version, last_seen_at | Logout deletes tokens linked to that device session. The link also verifies the same user and school. Deactivation and Expo invalid-token responses remove the affected tokens. |
-| whatsapp_accounts | school_id (unique), waba_id, phone_number_id (unique), display_phone, display_name, business_token_enc, is_coexistence, status (connecting / connected / action_needed / disconnected), status_reason, quality_rating, connected_at, last_checked_at | Filled by the Embedded Signup flow (flow H). The token is encrypted with AES-256-GCM using `DATA_ENCRYPTION_KEY`. |
+| whatsapp_accounts | school_id (unique), waba_id, phone_number_id (unique), display_phone, display_name, business_token_enc, is_coexistence, status (connecting / connected / action_needed / disconnected), status_reason, quality_rating, connected_at, last_checked_at, generation_id, driver (fake / meta), billing_status (unknown / missing / confirmed), test_passed_at, health_due_at | Filled by the Embedded Signup flow (flow H). `generation_id` names the signup attempt that verified this WABA and number. `connected` requires that assignment, confirmed billing and a passed owner test. The token is encrypted with AES-256-GCM using a key derived from `DATA_ENCRYPTION_KEY`. |
 | whatsapp_templates | school_id, name, language, version, meta_template_id, status (pending / approved / rejected / paused / disabled), reject_reason, updated_at | Unique (school_id, name, language). The same 5 definitions are created in every school's account. |
+| whatsapp_attempts | school_id, owner_id, session_id, client_request_id, kind (signup / test), stage, generation_id (tests only), state_hash, input_digest, input_enc, claim_id, claimed_at, error_code, created_at, expires_at, completed_at | One Embedded Signup or one owner test. Unique (school_id, client_request_id). `input_enc` holds a code, PIN, token, phrase or reply recipient only while a stage needs it. |
+| whatsapp_callbacks | school_id, account_id, generation_id, event_key, kind (message / opt_out / identity / status), status (pending / processed / failed), payload_enc, error_code, created_at, processed_at | One signed webhook event. Unique (school_id, generation_id, event_key). The encrypted payload is erased after processing. A failed event keeps it for recovery. |
 | courses | school_id, name, fee_paise, class_minutes (default 30), is_active | |
 | course_lessons | school_id, course_id, seq, title | New courses start with the 25 default lessons. |
-| students | school_id, name, phone_e164, wa_user_id, dob (required), whatsapp_opt_in, opt_in_at, opted_out_at, guardian_name, guardian_phone_e164, guardian_consent_at, address, extra jsonb, archived_at | Unique (school_id, phone_e164). `wa_user_id` holds WhatsApp's business-scoped user ID (BSUID). Under 18: guardian fields and `guardian_consent_at` are required before any template is sent. |
+| students | school_id, name, phone_e164, wa_user_id, wa_waba_id, dob (required), whatsapp_opt_in, opt_in_at, opted_out_at, guardian_name, guardian_phone_e164, guardian_consent_at, address, extra jsonb, archived_at | Unique (school_id, phone_e164). `wa_user_id` holds WhatsApp's business-scoped user ID (BSUID) and `wa_waba_id` the business it belongs to. One identity links to at most one current student. Under 18: guardian fields and `guardian_consent_at` are required before any template is sent. |
 | enrollments | school_id, student_id, course_id, trainer_id, fee_paise, discount_paise, lessons_total, slot_start time, slot_minutes, start_date, status (active / completed / cancelled), client_request_id | Fee and lessons are *copied* from the course. Unique (school_id, client_request_id). |
 | enrollment_lessons | school_id, enrollment_id, seq, title, completed_at, completed_by, active_tick_id, session_id (nullable) | The student's own checklist. |
 | enrollment_slot_changes | school_id, enrollment_id, effective_on, slot_start, changed_by | Latest applicable time replaces the base slot until the next change. |
@@ -111,7 +113,7 @@ There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 | receipt_counters | school_id, fy (e.g. `2026-27`), last_no | Gap-free numbers per school per financial year. |
 | receipt_files | school_id, payment_id, kind (original / void), pdf_key, sha256, render_status (pending / ready / failed), render_input, logo_key, claim_id, claimed_at, created_at | A void creates a **new** row and file. The original is never overwritten. |
 | report_exports | school_id, requested_by, client_request_id, view, period, format, status, created_at, claim_id, claimed_at, as_of, published_at, expires_at, deleted_at, file_key, sha256, version_id | Owner export outbox. Unique request per school. A composite foreign key enforces a requester from the same school. |
-| messages | school_id, student_id, direction (in / out), kind (template / text / system), template_name, params jsonb, body, related_type, related_id, idempotency_key (unique), wa_message_id, wa_user_id, status (queued / skipped / sent / delivered / read / failed), skip_reason, error_code, send_after | Every WhatsApp message in either direction. Outbound rows are the outbox. |
+| messages | school_id, student_id, direction (in / out), kind (template / text / system), template_name, params jsonb, body, related_type, related_id, idempotency_key (unique), wa_message_id, wa_user_id, status (queued / skipped / sent / delivered / read / failed), skip_reason, error_code, send_after, generation_id, recipient_digest, template_version, attempt_no, retry_of_id, client_request_id, claim_id, claimed_at, dispatch_started_at, uncertain_at | Every WhatsApp message in either direction. Outbound rows are the outbox. Only `m7_tick`, `m7_payment`, `m7_admission` and `m7_owner_test` rows can be sent. A resend is a new row linked to the failed one, with at most one successor per attempt. |
 | audit_log | school_id, actor_id, action, entity, entity_id, before jsonb, after jsonb, at | Every create, update, void and delete on students, enrollments, class_sessions, payments, holidays and whatsapp_accounts. |
 
 ### Rules the schema enforces
@@ -131,8 +133,9 @@ There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
   - If the setting is missing, the comparison is null, so **no rows are visible**: the check fails closed.
   - `app_admin` is a separate login role, used only by admin routes and by job schedulers that list schools.
   - Neither role has `BYPASSRLS`, which also keeps this working on AWS RDS.
-  - The tenant key on the root `schools` table is its primary key `id`. The other 20 tables use `school_id`.
+  - The tenant key on the root `schools` table is its primary key `id`. The other 22 tables use `school_id`.
   - Before a school is known, `auth_find_user(text)` returns the authentication fields for an exact email or phone. Its owner has a select policy on `users` limited to that transaction-local lookup value. The function restores the previous value before returning. See ADR-020.
+  - A WhatsApp callback also arrives before a school is known. After its signature is verified, `whatsapp_find_school(text)` returns the school that owns an exact, verified phone number ID and nothing else. It uses the same pattern on `whatsapp_accounts`. See ADR-029.
   - A platform auth session can reference only an admin user. School sessions also require a matching school/user pair. An audit event preserves its actor ID after deletion and verifies at write time that the actor belongs to the school or is a platform admin. Automated events may have a null actor.
 - **Cross-tenant references are impossible.** Child tables use composite foreign keys, e.g. `FOREIGN KEY (school_id, enrollment_id) REFERENCES enrollments (school_id, id)`. Every parent therefore has `UNIQUE (school_id, id)`.
 - **Balance is always calculated, never stored:** `fee_paise − discount_paise − sum(valid payments)`. The API refuses a payment larger than the balance and any amount ≤ 0.
@@ -157,7 +160,7 @@ There are 21 tables. Every tenant table has `school_id uuid NOT NULL`, RLS **ena
 - **Deleting a student with payments archives them** (`archived_at`). Even a voided payment counts as history. Archive cancels active enrollments and upcoming classes and retains payment and receipt records. The owner confirms permanent deletion for a student without payments. Capture enrollment and class deletion audits before the cascade.
 - **Idempotency.**
   - `messages.idempotency_key` is unique, e.g. `lesson:<tickId>`, `receipt:<payment_id>` or `course_completed:<tickId>`.
-  - `client_request_id` (a UUID the app creates once per form submission) is unique per school on enrollments and payments. A repeated request returns the original result.
+  - `client_request_id` (a UUID the app creates once per form submission) is unique per school on enrollments, payments, exports, WhatsApp attempts and message resends. A repeated request returns the original result.
 
 ## Key flows
 
@@ -257,33 +260,35 @@ The trainer taps **Absent**. The session becomes `absent`, and the lesson count 
 
 ### H. Connect WhatsApp (once per school)
 
-1. The owner opens **Settings → WhatsApp → Connect**. This runs on the web, because it needs Meta's JavaScript SDK popup. In the app, the button opens the web page in the browser.
+1. The owner opens **Settings → WhatsApp → Connect**. This runs on the web, because it needs Meta's JavaScript SDK popup. In the app, the button opens the web page in the browser. The API starts a signup attempt that is valid for 15 minutes and belongs to this owner, web session and school. Only the same session on the app's own origin can complete it.
 2. Meta's **Embedded Signup** runs:
    - The owner logs in with Facebook and picks or creates their business portfolio.
    - *Default:* they choose **"Connect my existing WhatsApp Business app"** (coexistence) and confirm with the code shown in their app.
    - Otherwise they register a new number that is not on WhatsApp.
    - The display name is the school's name.
-3. The browser receives `code`, `waba_id` and `phone_number_id`. The API then:
-   - exchanges the code for a business token (server-side, using the app secret) and stores it encrypted;
+3. The browser receives `code`, `waba_id` and `phone_number_id`. The API stores them encrypted and returns at once. The `whatsapp.connect` job then:
+   - exchanges the code for a business token (server-side, using the app secret);
+   - checks the token's app and permissions, the WABA, and that the number belongs to it. Only then does it bind them to the school, encrypt the token and set the status to `connecting`. A number that another school uses is refused, and a working connection stays in place until this point;
    - subscribes our app to the school's WhatsApp account webhooks;
    - registers the number (new numbers only);
-   - creates the 5 templates in that account;
-   - sets the status to `connecting`.
+   - creates the 5 templates in that account.
+
+   Each finished stage is saved, so a retry carries on from there. If the one-time code was spent before a token was saved, the owner connects again.
 4. A checklist on the screen shows three items:
    - *Templates approved*, which the worker polls.
    - *Payment method added in Meta*, with a link to Meta Business Suite. Tech Provider clients pay Meta directly.
-   - *Send a test message to my phone*.
-   When all three pass, the status becomes `connected`.
-5. **Until `connected`, outbound messages are `skipped`** (`skip_reason = whatsapp_not_connected`), not held back. Stale lesson messages are worse than none.
-6. An hourly health check reads the quality rating, number status and template status. Problems set `action_needed`, push the owner, and show on Admin.
+   - *Owner test*. The screen shows a phrase that is valid for ten minutes. The owner sends it to the school's number from a different WhatsApp account. We answer that sender with one fixed message, and its delivered or read status passes the test. No student template is needed or allowed before the account is connected.
+   When all three pass and the number is healthy, the status becomes `connected`.
+5. **Until `connected`, outbound messages are `skipped`** (`skip_reason = whatsapp_not_connected`), not held back. Stale lesson messages are worse than none. Connecting later never releases them.
+6. An hourly health check reads the quality rating, number status, billing and template status. Problems set `action_needed`, push the owner once per change, and show on Admin. A check that can't reach Meta changes nothing. When the problem is fixed, the next check restores the connection. The test stays passed for the same number.
 
 ### I. Inbound messages and opt-out
 
-1. Meta's webhook arrives at `POST /v1/webhooks/whatsapp`. The `X-Hub-Signature-256` HMAC is verified over the raw body with the app secret, the payload is stored, and we return 200 at once. Processing happens in a job.
-2. `metadata.phone_number_id` identifies the school. The student is matched by phone number or by `wa_user_id` (BSUID). The phone number may be missing for users who adopt WhatsApp usernames, so we store the BSUID whenever we see it and handle the `user_changed_user_id` system webhook.
-3. Status updates change `messages.status`.
-4. A text equal to STOP, UNSUBSCRIBE or "बंद" (case- and space-insensitive) sets `opted_out_at`. No further templates go to that student at this school. The owner sees an "Opted out" badge.
-5. Other inbound text is stored (`direction = in`). The owner reads and replies in their **WhatsApp Business app**. There is no in-app inbox in phase 1.
+1. Meta's webhook arrives at `POST /v1/webhooks/whatsapp`. The `X-Hub-Signature-256` HMAC is verified over the raw body with the app secret. The payload is split by school and event, each event is stored once and encrypted, and we return 200 at once. Processing happens in a job.
+2. `metadata.phone_number_id` identifies the school, and the entry must name the same WABA. The student is matched by phone number or by `wa_user_id` (BSUID). The phone number may be missing for users who adopt WhatsApp usernames, so we store the BSUID whenever we see it and handle the `user_changed_user_id` system webhook. If the phone and the BSUID point to different people, the event is kept for review and nothing is sent to those students until the owner corrects the phone number.
+3. Status updates change `messages.status`. They match our message ID or Meta's, for the same sender only. A late failure never undoes delivered or read.
+4. A text equal to STOP, UNSUBSCRIBE or "बंद" (case- and space-insensitive) sets `opted_out_at`. No further templates go to that student at this school. A stored STOP blocks sending even before its job has run, and editing the profile does not lift it. The owner sees an "Opted out" badge.
+5. Other inbound text is stored (`direction = in`). The owner reads and replies in their **WhatsApp Business app**. There is no in-app inbox in phase 1. Messages the owner sends from that app are never treated as student replies.
 
 ### J. Subscription expiry
 
@@ -381,10 +386,10 @@ Owner lists load 25 records at a time on demand. Student search waits 300 ms aft
 | --- | --- |
 | Tenant isolation | RLS forced on every tenant table; `withSchool()` everywhere; `school_id` only from the auth token; composite foreign keys; an automated cross-tenant test for every table and every endpoint. |
 | Auth | Argon2id password hashes. 15-minute JWT access token. Rotating refresh token stored hashed in `auth_sessions`: httpOnly, Secure, SameSite=Lax cookie on the web; Keychain/Keystore via `expo-secure-store` in the app. Five login tries per normalized identifier and IP per 15 minutes. Other authenticated operations have a 300/min per-user limit. Web admin cookies are scoped to `/v1/admin/auth` and school cookies to `/v1/auth`. Each session expires after 30 days. A password change revokes prior sessions. Admin TOTP secrets use AES-256-GCM. See ADR-021. |
-| Secrets | AWS Secrets Manager in production; `.env` locally (never committed). Per-school Meta tokens encrypted at rest. |
+| Secrets | AWS Secrets Manager in production; `.env` locally (never committed). Per-school Meta tokens, signup codes and stored webhook events are encrypted at rest and erased when no longer needed. |
 | Personal data (DPDP) | The school is the *data fiduciary* and we are its *data processor*: say so in the Terms and the data-processing agreement. Collect only what the forms need. Record consent and guardian consent. Let the owner delete a student with no payments. Have a breach-response runbook. Core DPDP obligations apply from 13 May 2027. |
 | Files | Private encrypted S3 bucket with versioning for receipts and exports. Signed URLs last at most one hour. Exports expire after 24 hours and cleanup removes the exact stored version. |
-| Webhooks | Verify `X-Hub-Signature-256`; respond 200 quickly; process in a job; dedupe by `wa_message_id`. |
+| Webhooks | Verify `X-Hub-Signature-256` over the exact bytes before parsing; store each event once per school and sender; respond 200 quickly; process in a job. |
 | Jobs | Idempotent; 3 retries with exponential back-off; dead-letter list on Admin; outbox sweeper. |
 | Push | Expo push service; remove invalid tokens; never put fee amounts in a trainer's notification. |
 | App releases | One versioned API (`/v1`). Each app sends `X-App-Version` on application calls. A missing, malformed or below-minimum release version receives `426` and “Please update”. The public health probe and CORS preflights remain accessible. EAS Build and EAS Submit. Back up signing credentials. |
@@ -406,7 +411,7 @@ Owner lists load 25 records at a time on demand. Student search waits 300 ms aft
 
 **Open decisions** (none block milestones M0–M6):
 
-- [ ] Confirm the per-school WhatsApp model (ADR-009). The alternative is a shared number, which we advise against.
+- [x] Per-school WhatsApp model confirmed on 2026-12-25 (ADR-009 and ADR-029).
 - [ ] Tech Provider directly, or a Multi-Partner Solution with an Indian Solution Partner whose credit line spares schools from adding a card in Meta.
 - [ ] iOS in the first release, or Android + web first.
 - [ ] Fee report periods: financial year (default) or calendar year.

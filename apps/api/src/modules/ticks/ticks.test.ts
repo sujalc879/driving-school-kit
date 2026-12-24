@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { takeReceiptNumber, withSchool } from "@ds/db";
+import { makeWhatsapp } from "@ds/db/test";
 import { skipReason } from "@ds/shared";
 import { tickResultSchema, tickSchema, trainerSchema } from "@ds/shared/contract";
 import { setTestNow } from "@ds/shared/time";
@@ -101,9 +102,7 @@ it.each(["free", "clash", "elapsed"])(
 );
 it("reverses a three-lesson completion", async () => {
   const r = await a.enroll();
-  await withSchool(schoolId, (tx) =>
-    tx.whatsappAccount.create({ data: { schoolId, status: "connected" } }),
-  );
+  await withSchool(schoolId, (tx) => makeWhatsapp(tx, schoolId, r.at));
   const first = tickResultSchema.parse((await r.request("POST", "ticks", r.tick(0))).json());
   expect((await r.request("POST", "ticks", r.tick(1))).json().error.code).toBe(
     "SECOND_LESSON_CONFIRMATION_REQUIRED",

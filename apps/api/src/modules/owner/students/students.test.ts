@@ -80,3 +80,33 @@ it("archives payment history and audits unpaid deletion", async () => {
     expect(await tx.auditLog.count({ where: { action: "delete" } })).toBe(9);
   });
 });
+
+it("clears the WhatsApp identity with the old phone and keeps an earlier opt-out", async () => {
+  const at = now();
+  const student = await withSchool(schoolId, (tx) =>
+    tx.student.create({
+      data: {
+        schoolId,
+        name: "Asha",
+        phoneE164: "+919999980071",
+        dob: new Date("2000-01-01"),
+        whatsappOptIn: true,
+        optInAt: at,
+        optedOutAt: at,
+        waUserId: "IN.100",
+        waWabaId: "waba-1",
+      },
+    }),
+  );
+  const read = () =>
+    withSchool(schoolId, (tx) => tx.student.findUniqueOrThrow({ where: { id: student.id } }));
+  const edit = (body: object) => call("PATCH", `students/${student.id}`, body);
+  expect((await edit({ name: "Asha D" })).statusCode).toBe(200);
+  expect(await read()).toMatchObject({ waUserId: "IN.100", waWabaId: "waba-1", optedOutAt: at });
+  const moved = { phone: "9999980072", whatsappOptIn: true, confirmNewPhone: true };
+  expect((await edit(moved)).json()).toMatchObject({
+    whatsappOptIn: true,
+    optedOutAt: at.toISOString(),
+  });
+  expect(await read()).toMatchObject({ waUserId: null, waWabaId: null, optedOutAt: at });
+});

@@ -123,7 +123,10 @@ export async function edit(tx: Tx, id: string, patch: StudentEdit, who: Actor) {
   const data = studentData(merged, who.at, old);
   await tx.student.update({
     where: { id },
-    data: { ...data, ...(data.phoneE164 !== old.phoneE164 ? { waUserId: null } : {}) },
+    data: {
+      ...data,
+      ...(data.phoneE164 !== old.phoneE164 ? { waUserId: null, waWabaId: null } : {}),
+    },
   });
   await audit(tx, who, "student", id, "update", undefined, { fields: Object.keys(input) });
   return detail(tx, id);
