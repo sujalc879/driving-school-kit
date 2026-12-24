@@ -1,7 +1,7 @@
-import type { Enrollment, Tx } from "@ds/db";
-import { formatINR, skipReason } from "@ds/shared";
-import { isSchoolReadOnly } from "@ds/shared/schools";
+import { type Enrollment, feeStatus, skipDeliveries, type Tx } from "@ds/db";
+import { recordDelivery } from "../messages/delivery.js";
 
+/** Tell the student about a lesson once Undo has ended. The last one also ends the course. */
 export async function recordMessages(
   tx: Tx,
   e: Enrollment,
@@ -10,74 +10,33 @@ export async function recordMessages(
   tickId: string,
   at: Date,
 ) {
-  const { schoolId, studentId, lessonsTotal: total } = e;
-  const student = await tx.student.findUniqueOrThrow({ where: { id: studentId } });
-  const school = await tx.school.findUniqueOrThrow({
-    where: { id: schoolId },
-    select: {
-      planStatus: true,
-      planExpiresAt: true,
-      whatsappAccount: { select: { status: true } },
-    },
+  const { lessonsTotal: total } = e;
+  const { name: student } = await tx.student.findUniqueOrThrow({
+    where: { id: e.studentId },
+    select: { name: true },
   });
-  const reason = skipReason(
-    student,
-    e.createdAt,
-    school.whatsappAccount?.status === "connected",
-    !isSchoolReadOnly(school.planStatus, school.planExpiresAt, at),
-  );
-  const row = {
-    schoolId,
-    studentId,
-    direction: "out" as const,
-    kind: "template" as const,
-    relatedType: "m4_tick",
-    relatedId: tickId,
-    sendAfter: new Date(+at + 60000),
-    createdAt: at,
-    status: reason ? ("skipped" as const) : ("queued" as const),
-    skipReason: reason,
-  };
-  await tx.message.create({
-    data: {
-      ...row,
-      idempotencyKey: `lesson:${tickId}`,
-      templateName: "lesson_completed",
-      params: {
-        student: student.name,
-        done,
-        total,
-        lesson_title: lessonTitle,
-        remaining: total - done,
-      },
-    },
+  const event = { at, relatedType: "m7_tick", relatedId: tickId, delayMs: 60_000 } as const;
+  await recordDelivery(tx, e, {
+    ...event,
+    idempotencyKey: `lesson:${tickId}`,
+    templateName: "lesson_completed",
+    params: { student, done, total, lesson_title: lessonTitle, remaining: total - done },
   });
   if (done !== total) return;
-  const paid = await tx.payment.aggregate({
-    where: { enrollmentId: e.id, status: "valid" },
-    _sum: { amountPaise: true },
-  });
-  const remaining = e.feePaise - e.discountPaise - (paid._sum.amountPaise ?? 0);
-  await tx.message.create({
-    data: {
-      ...row,
-      idempotencyKey: `course_completed:${tickId}`,
-      templateName: "course_completed",
-      params: {
-        student: student.name,
-        total,
-        fee_status: remaining > 0 ? `${formatINR(remaining)} outstanding` : "Paid in full",
-      },
-    },
+  await recordDelivery(tx, e, {
+    ...event,
+    idempotencyKey: `course_completed:${tickId}`,
+    templateName: "course_completed",
+    params: { student, total, fee_status: await feeStatus(tx, e) },
   });
 }
+
 export async function skipUndone(tx: Tx, tickId: string, courseOnly = false) {
+  const templateName = courseOnly ? "course_completed" : undefined;
+  await skipDeliveries(tx, { relatedId: tickId, templateName }, "undone");
+  // A tick from just before delivery was enabled can still be undone. Its row was never sent.
   await tx.message.updateMany({
-    where: {
-      relatedType: "m4_tick",
-      relatedId: tickId,
-      templateName: courseOnly ? "course_completed" : undefined,
-    },
+    where: { relatedType: "m4_tick", relatedId: tickId, templateName },
     data: { status: "skipped", skipReason: "undone" },
   });
 }

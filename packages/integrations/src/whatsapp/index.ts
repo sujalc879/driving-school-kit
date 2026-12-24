@@ -6,7 +6,12 @@ import type { WhatsappDriver } from "./types.js";
 export { type WhatsappServer, whatsappDriverName, whatsappServer } from "./config.js";
 export { openWhatsapp, sealWhatsapp, whatsappDigest } from "./crypto.js";
 export { verifyWhatsappSignature, whatsappSignature } from "./signature.js";
-export { ownerConfirmation, templateDefinitions, templateValues } from "./templates.js";
+export {
+  ownerConfirmation,
+  templateDefinitions,
+  templateValues,
+  templateVersion,
+} from "./templates.js";
 export {
   type Health,
   type ProviderAccount,

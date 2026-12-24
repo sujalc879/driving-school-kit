@@ -357,7 +357,7 @@ it("admits with or without money atomically and rejects changed financial intent
   const message = await withSchool(schoolId, (tx) => tx.message.findFirstOrThrow());
   expect(message).toMatchObject({
     templateName: "admission_receipt",
-    relatedType: "m5_payment",
+    relatedType: "m7_payment",
     status: "queued",
     params: { balance: "₹4,000" },
   });

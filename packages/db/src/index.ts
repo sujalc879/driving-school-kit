@@ -40,4 +40,9 @@ export { takeReceiptNumber } from "./receipt-counter.js";
 export { type GenerationResult, generateSessions, reconcileCalendar } from "./schedule.js";
 export { changeSession, rescheduleSlots, trimBookings, updateClass } from "./session-changes.js";
 export { studentList } from "./student-list.js";
-export { findSchoolForWhatsapp, retryIdentityConflicts, skipDeliveries } from "./whatsapp.js";
+export {
+  feeStatus,
+  findSchoolForWhatsapp,
+  retryIdentityConflicts,
+  skipDeliveries,
+} from "./whatsapp.js";

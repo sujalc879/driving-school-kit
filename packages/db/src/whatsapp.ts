@@ -1,6 +1,6 @@
-import { studentMessageTypes } from "@ds/shared";
+import { formatINR, studentMessageTypes } from "@ds/shared";
 import { type Tx, withUnscopedUser } from "./client.js";
-import type { Prisma } from "./generated/prisma/client.js";
+import type { Enrollment, Prisma } from "./generated/prisma/client.js";
 
 // Meta names a school only by its phone number ID (RESEARCH_NOTES §1.1). Call this
 // after verifying the signature, then recheck the account under withSchool.
@@ -38,4 +38,17 @@ export async function retryIdentityConflicts(tx: Tx) {
     select: { id: true },
   });
   return rows.map((row) => row.id);
+}
+
+/** What a completed course still owes, from valid payments only. */
+export async function feeStatus(
+  tx: Tx,
+  { id, feePaise, discountPaise }: Pick<Enrollment, "id" | "feePaise" | "discountPaise">,
+) {
+  const paid = await tx.payment.aggregate({
+    where: { enrollmentId: id, status: "valid" },
+    _sum: { amountPaise: true },
+  });
+  const due = feePaise - discountPaise - (paid._sum.amountPaise ?? 0);
+  return due > 0 ? `${formatINR(due)} outstanding` : "Paid in full";
 }

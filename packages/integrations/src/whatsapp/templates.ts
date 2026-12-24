@@ -91,6 +91,9 @@ function lookup(name: TemplateName) {
 /** The only free-form text we send: the answer to an owner's own test phrase. */
 export const ownerConfirmation = "Your driving school WhatsApp connection test succeeded.";
 
+/** Bump this together with the provider name and wording. Meta must approve them first. */
+export const templateVersion = (name: TemplateName) => lookup(name).version;
+
 const value = z.string().min(1).max(1024);
 export function templateValues(name: TemplateName, params: unknown): string[] {
   const data = z.record(z.string(), z.union([value, z.int().nonnegative()])).safeParse(params);

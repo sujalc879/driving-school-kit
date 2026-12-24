@@ -170,7 +170,7 @@ On student edits, changing the normalized student phone clears WhatsApp permissi
 
 M3 implements admission without payment or outbound events. Its owner form uses the server's Kolkata date to require a date of birth and, through age 17, a guardian name, phone and consent even without WhatsApp opt-in. A school-scoped `clientRequestId` returns the same student and enrollment IDs on retry (201 for creation, 200 for replay). On an uncertain result, the open form retries the exact in-memory submission and UUID even if refreshed availability no longer lists that slot. Course fee, class length and ordered titles are copied at admission. Changes to the course apply to future admissions. Before permanent deletion, the school's audit log retains the request UUID and original response IDs only. A delayed retry returns those IDs without restoring the deleted records. M5 adds optional first payment and its receipt inside the admission transaction. The trainer assignment stays free of financial details.
 
-M5 creates exactly one consent-gated inspection record per admission or later payment. Paid actions use `m5_payment` and unpaid admissions use `m5_admission`. Queued means delivery is disabled. Skipped rows keep the reason. Actual sending, status handling and resend in steps 5–6 below belong to M7. A future dispatcher must exclude historical `m4_tick`, `m5_payment` and `m5_admission` records.
+Each event creates exactly one message row in its own transaction. Admissions without a payment use `m7_admission`, payments use `m7_payment` and lesson ticks use `m7_tick`. The row keeps the recipient, sender and template version of that moment. Rows from M4 and M5 (`m4_tick`, `m5_payment` and `m5_admission`) stay as history and are never sent, even after a school connects.
 
 1. The owner fills one form: student details, DOB, the WhatsApp consent checkbox, course (fee and lesson count fill in; a discount can be entered), trainer, start date and daily slot.
    - For a student under 18, guardian name, guardian phone and a guardian-consent checkbox are also required.
@@ -183,8 +183,11 @@ M5 creates exactly one consent-gated inspection record per admission or later pa
    - It inserts the `admission_receipt` message row (`queued`) and writes audit rows.
 3. After the commit it adds a `receipt.render` job, a push to the trainer ("New student: Ravi, daily 7:00 AM from 8 Dec"), and returns.
 4. The worker renders the receipt HTML: logo, address, receipt number, student, course, amount, amount in words in Indian numbering (lakh/crore), mode, total fee, paid so far and balance. Playwright prints it to PDF. The file goes to S3 at `schools/{school_id}/receipts/{fy}/{receipt_no}.pdf`, and its sha256 is stored.
-5. The worker sends `admission_receipt` with the PDF as the document header, using a signed URL valid for 1 hour. If there was no payment, it uses the variant without a header (see the template table).
-6. Status webhooks update the message row. A failure is retried 3 times with back-off, then the owner gets a push and the receipt shows **Resend**.
+5. Only the worker that publishes the original PDF releases the receipt message. The `whatsapp.send` job checks the file's identity and digest and signs that exact version for 1 hour. Under the school lock it then checks the consent gate, plan, connection, sender, unchanged phone, approved template, stored STOP messages and the payment itself. It saves a dispatch marker in the same transaction and calls Meta once. If there was no payment, `admission_welcome` goes out right after the commit without a header.
+6. Meta's answer and status webhooks update the message row.
+   - A definite temporary refusal is tried 3 times with back-off. After that, or after a permanent refusal, the message is `failed`, the owner gets one push and the receipt shows **Resend**.
+   - A lost answer is *uncertain*. We never repeat it, because the student may already have the message. The owner sees it, and a later status webhook settles it.
+   - A receipt whose PDF can't be created or verified is `failed`. It is never sent as text only.
 7. **No consent, opted out, under 18 without guardian consent, or WhatsApp not connected:** the message row is `skipped` with a `skip_reason`. The receipt is still generated, and the owner can download or share it.
 
 ### B. Later payment
@@ -201,7 +204,7 @@ The `receipts` queue runs `receipt.render` after commit. Claim pending inputs by
 
 ### C. Void a wrong receipt
 
-1. The owner taps **Void** and enters a reason. The payment becomes `void`, the balance is recalculated, and an audit row is written. This irreversible correction is also available after archive. A matching repeat returns the same VOID file. A different reason is refused. Skip any queued M5 receipt inspection record.
+1. The owner taps **Void** and enters a reason. The payment becomes `void`, the balance is recalculated, and an audit row is written. This irreversible correction is also available after archive. A matching repeat returns the same VOID file. A different reason is refused. A receipt message that has not been handed to Meta is skipped (`payment_voided`).
 2. A new `receipt_files` row (`kind = void`) is rendered with a VOID watermark and saved as `…/{receipt_no}-void.pdf`. The original file and hash stay untouched. The copy shows the original figures, reversal time and reason, even if the original had yet to render. Nothing is sent to the student by default.
 3. The owner records the correct payment, which gets a new number.
 
@@ -230,7 +233,7 @@ Owner availability uses 15-minute start increments for classes that end by local
 
 ### E. Lesson tick
 
-The trainer or an owner using the explicit checklist override can undo only their own tick before its 60-second deadline. Confirm additional lessons in one class or on the same unscheduled day. Preserve one-off moves across daily time changes. Owners can regenerate from student details and move or cancel clashes from Home. M4 queues or skips classroom messages under m4_tick for inspection only. Future dispatchers must exclude these rows and historical fake push events.
+The trainer or an owner using the explicit checklist override can undo only their own tick before its 60-second deadline. Confirm additional lessons in one class or on the same unscheduled day. Preserve one-off moves across daily time changes. Owners can regenerate from student details and move or cancel clashes from Home. A lesson message is sent only while its tick still stands. Undoing an earlier lesson after the last one also cancels the course message.
 
 1. The trainer taps a student in Today. The checklist opens with the next unticked lesson highlighted.
 2. **Tick.** The API sets `completed_at` and `completed_by`. If the student has a session today, it is marked completed and linked through `session_id`. If not, the lesson is still recorded with `session_id = null` (an extra class).
@@ -241,7 +244,7 @@ The trainer or an owner using the explicit checklist override can undo only thei
 5. **Last lesson.**
    - The enrollment is marked completed.
    - Future sessions are cancelled with `cancel_cause = course_completed`.
-   - `course_completed` is queued, also with `send_after = now + 60 s`. It mentions any balance due.
+   - `course_completed` is queued, also with `send_after = now + 60 s`. It states the balance due at the moment it is sent.
    - **Undo of the last lesson** reverses all of this: the enrollment goes back to active, the sessions cancelled for completion go back to scheduled, and both messages are skipped.
 
 ### F. Absence

@@ -1,7 +1,8 @@
-import { effectiveSlot, type Student, studentList, type Tx } from "@ds/db";
+import { effectiveSlot, retryIdentityConflicts, type Student, studentList, type Tx } from "@ds/db";
 import { dateOnly, istDate } from "@ds/shared";
 import type { StudentDetail, StudentEdit, StudentInput } from "@ds/shared/contract";
 import { today } from "@ds/shared/time";
+import { enqueueWhatsapp } from "../../../plugins/after-commit.js";
 import { type Actor, audit, invalid, missing, page } from "../common.js";
 import { studentAt, type studentListQuerySchema } from "./schema.js";
 
@@ -121,13 +122,15 @@ export async function edit(tx: Tx, id: string, patch: StudentEdit, who: Actor) {
   if (merged.phone !== old.phoneE164)
     merged.whatsappOptIn = !!confirmNewPhone && !!input.whatsappOptIn;
   const data = studentData(merged, who.at, old);
+  const newPhone = data.phoneE164 !== old.phoneE164;
   await tx.student.update({
     where: { id },
-    data: {
-      ...data,
-      ...(data.phoneE164 !== old.phoneE164 ? { waUserId: null, waWabaId: null } : {}),
-    },
+    data: { ...data, ...(newPhone ? { waUserId: null, waWabaId: null } : {}) },
   });
+  if (newPhone)
+    // The correction may explain WhatsApp events that pointed to two people.
+    for (const callbackId of await retryIdentityConflicts(tx))
+      enqueueWhatsapp(tx, { schoolId: who.schoolId, callbackId });
   await audit(tx, who, "student", id, "update", undefined, { fields: Object.keys(input) });
   return detail(tx, id);
 }

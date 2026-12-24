@@ -105,6 +105,13 @@ async function recoverAttempts({ queue, schoolId, at }: Scan) {
       await failSignup(row, "provider_unavailable", "attempts_exhausted");
 }
 
+async function receiptReady(schoolId: string, paymentId: string | null) {
+  const where = { paymentId: paymentId ?? "", kind: "original", renderStatus: "ready" } as const;
+  return !!(await withSchool(schoolId, (tx) =>
+    tx.receiptFile.findFirst({ where, select: { id: true } }),
+  ));
+}
+
 async function recoverMessages({ queue, schoolId, at }: Scan) {
   const before = staleBefore(at);
   // The worker stopped after the marker, so nobody knows whether Meta accepted these.
@@ -122,10 +129,13 @@ async function recoverMessages({ queue, schoolId, at }: Scan) {
           where: { AND: [unsent(at), { id: { gt: cursor }, sendAfter: { lt: before } }] },
           orderBy: { id: "asc" },
           take: pageSize,
-          select: { id: true, claimId: true },
+          select: { id: true, claimId: true, relatedType: true, relatedId: true },
         }),
       ),
     async (row) => {
+      // The receipt queue recovers a PDF that is still missing. This message follows it.
+      if (row.relatedType === "m7_payment" && !(await receiptReady(schoolId, row.relatedId)))
+        return;
       if (await recover(queue, { schoolId, messageId: row.id })) await failUnsent(schoolId, row);
     },
   );

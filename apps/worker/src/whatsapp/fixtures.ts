@@ -15,6 +15,7 @@ import {
   webhookBatches,
   whatsappDigest,
 } from "@ds/integrations/whatsapp";
+import { receiptNumber } from "@ds/shared";
 import type { WaInboundJob, WaJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { processCallback } from "./inbound.js";
@@ -33,6 +34,13 @@ export type ConnectedSchool = {
     to: Pick<Student, "id" | "phoneE164">,
     data?: Partial<Prisma.MessageUncheckedCreateInput>,
   ): Promise<Message>;
+  /** Complete one lesson the way a tick does. Return the tick ID. */
+  tick(student: { enrollmentId: string }, seq?: number, total?: number): Promise<string>;
+  /** Record a payment with a pending original receipt. */
+  payment(
+    student: { enrollmentId: string },
+    amountPaise?: number,
+  ): Promise<{ id: string; receiptNo: string; fileId: string }>;
   /** Store a Meta-shaped value the way the webhook does. */
   store(value: Value, from?: Pick<WhatsappAccount, "wabaId" | "phoneNumberId">): Promise<string[]>;
   /** Store and process events in order, including the ones they release. */
@@ -117,6 +125,65 @@ export async function connectedSchool(): Promise<ConnectedSchool> {
         },
       }),
     );
+  const tick: ConnectedSchool["tick"] = ({ enrollmentId }, seq = 1, total = 3) =>
+    within(async (tx) => {
+      const { id } = await tx.auditLog.create({
+        data: { schoolId, entity: "lesson_tick", entityId: randomUUID(), action: "create" },
+      });
+      await tx.enrollmentLesson.create({
+        data: {
+          schoolId,
+          enrollmentId,
+          seq,
+          title: `Lesson ${seq}`,
+          completedAt: now(),
+          completedBy: ids.trainerId,
+          activeTickId: id,
+        },
+      });
+      const status = seq === total ? "completed" : "active";
+      await tx.enrollment.update({ where: { id: enrollmentId }, data: { status } });
+      return id;
+    });
+  let receipts = 0;
+  const payment: ConnectedSchool["payment"] = ({ enrollmentId }, amountPaise = 30000) =>
+    within(async (tx) => {
+      const receiptNo = receiptNumber("TMS", "2026-27", ++receipts);
+      const { id } = await tx.payment.create({
+        data: {
+          schoolId,
+          enrollmentId,
+          receiptNo,
+          amountPaise,
+          mode: "cash",
+          paidOn: new Date("2027-01-04"),
+          recordedBy: ids.ownerId,
+          clientRequestId: randomUUID(),
+          createdAt: now(),
+        },
+      });
+      const file = await tx.receiptFile.create({
+        data: {
+          schoolId,
+          paymentId: id,
+          kind: "original",
+          createdAt: now(),
+          renderInput: {
+            version: 1,
+            origin: "payment",
+            schoolName: "Demo Driving School",
+            address: null,
+            studentName: "Ravi",
+            courseName: "Car",
+            feePaise: 100000,
+            discountPaise: 0,
+            paidPaise: amountPaise,
+            balancePaise: 100000 - amountPaise,
+          },
+        },
+      });
+      return { id, receiptNo, fileId: file.id };
+    });
   const store: ConnectedSchool["store"] = async (value, from = account) => {
     const body = fakeWebhook.body(fakeWebhook.envelope(from, value));
     const events = webhookBatches(JSON.parse(body)).flatMap((batch) => batch.events);
@@ -159,5 +226,17 @@ export async function connectedSchool(): Promise<ConnectedSchool> {
     within((tx) => tx.message.findUniqueOrThrow({ where: { id } }));
   const person: ConnectedSchool["person"] = (id) =>
     within((tx) => tx.student.findUniqueOrThrow({ where: { id } }));
-  return { ...ids, account, within, student, message, store, receive, read, person };
+  return {
+    ...ids,
+    account,
+    within,
+    student,
+    message,
+    tick,
+    payment,
+    store,
+    receive,
+    read,
+    person,
+  };
 }

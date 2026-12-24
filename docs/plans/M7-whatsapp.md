@@ -19,7 +19,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 01:15 IST) Step 2. Added migration `20261224193910_m7_whatsapp`, `packages/db/src/whatsapp.ts`, database tests and factories. Rehearsed the upgrade from a seeded M6 database and a clean install on disposable pairs. Accepted ADR-009, added ADR-029 and updated Architecture. `pnpm verify` passed 312 tests.
 - [x] (2026-12-25 01:32 IST) Step 3. Added the signed callback route in `apps/api/src/webhooks/whatsapp.ts`, the narrow guard exemption in `apps/api/src/plugins/signed-webhook.ts`, payload parsing and signatures in `packages/integrations/src/whatsapp/{webhook,signature}.ts`, and the inbound consumer, identity, status and recovery code in `apps/worker/src/whatsapp/`. The first test failed with 404 before the route existed and passes with 401 now. 338 tests pass.
 - [x] (2026-12-25 01:43 IST) Step 4. Added `apps/api/src/modules/owner/whatsapp/`, the server configuration in `packages/integrations/src/whatsapp/config.ts`, and `apps/worker/src/whatsapp/{account,connect,health,probe,send,sweep,queue}.ts`. The sending core arrived here because the owner test needs it. Checked the rules by breaking them: 22 of 22 deliberate faults across Steps 3 and 4 fail a named test.
-- [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
+- [x] (2026-12-25 01:53 IST) Step 5. Added `apps/api/src/modules/messages/delivery.ts` and `apps/worker/src/whatsapp/{student-message,callback}.ts`, switched the three producers to `m7_*` rows, and let the winning receipt render release its message. 33 of 33 deliberate faults across Steps 3 to 5 fail a named test. One of them first went unnoticed and led to a new test.
 - [ ] (2026-12-24 23:52 IST) Step 6. Add owner history, resend, Settings, Home and payment status on web and native.
 - [ ] (2026-12-24 23:52 IST) Step 7. Run separate web and DrivingSchoolTest walkthroughs, review changes and record evidence.
 - [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
@@ -75,6 +75,12 @@ PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONF
 **2026-12-25 · Before the first connection, a gap is a waiting step. Afterwards it is a problem.** Pending templates, billing, the number and the test keep a new account `connecting`. The same gap in an account that was once connected sets `action_needed`. Rejected, paused or disabled templates, a red quality rating and lost access always need action. If Meta omits billing from an answer, earlier proof stands.
 
 **2026-12-25 · Health jobs are not retained after failure.** They repeat and hold no record to review. A retained job would block the next check, because the job ID is stable.
+
+**2026-12-25 · A failed PDF ends its message too.** When a receipt can't be rendered, its queued message becomes `failed` with `receipt_unavailable` in the same transaction. The existing receipt alert covers both, so the owner gets one push.
+
+**2026-12-25 · Installed apps get no status for a queued message.** They show `queued` as "Delivery disabled", which was true only before M7. The strict payment response therefore returns null for a queued `m7_payment` row. Newer apps read delivery from `/v1/owner/whatsapp/receipts`.
+
+**2026-12-25 · The course message reads the balance when it leaves.** Every send of `course_completed` recalculates the fee status from valid payments. Receipts keep the figures from the time of payment.
 
 ## Outcomes & Retrospective
 

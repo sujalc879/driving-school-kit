@@ -1,4 +1,4 @@
-import { type Tx, takeReceiptNumber } from "@ds/db";
+import { skipDeliveries, type Tx, takeReceiptNumber } from "@ds/db";
 import { dateOnly, financialYear, istDate, receiptNumber } from "@ds/shared";
 import {
   type ReceiptInput,
@@ -168,6 +168,7 @@ export async function voidPayment(tx: Tx, id: string, reason: string, who: Actor
     },
   });
   if (snapshot.success) enqueueReceipt(tx, { schoolId, receiptFileId: file.id });
+  await skipDeliveries(tx, { relatedId: p.id }, "payment_voided");
   await tx.message.updateMany({
     where: { relatedType: "m5_payment", relatedId: p.id, status: "queued" },
     data: { status: "skipped", skipReason: "payment_voided" },

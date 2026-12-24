@@ -1,4 +1,4 @@
-import { receiptJobSchema } from "@ds/shared/contract";
+import { receiptJobSchema, type WaSendJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
@@ -38,7 +38,7 @@ export async function scanOutbox(...scans: Scan[]) {
   if (results.some((result) => result.status === "rejected")) throw Error("Outbox scan failed");
 }
 
-export async function startReceipts(...others: Scan[]) {
+export async function startReceipts(others: Scan[], send: (job: WaSendJob) => Promise<void>) {
   const connection = { url: z.url().parse(process.env.REDIS_URL), connectTimeout: 2000 };
   let started = false;
   const queue = new Queue("receipts", {
@@ -69,7 +69,13 @@ export async function startReceipts(...others: Scan[]) {
         }
         const data = receiptJobSchema.parse(job.data);
         if (job.name !== "receipt.render" || job.id !== data.receiptFileId) throw Error();
-        await renderReceipt(data, undefined, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
+        const message = await renderReceipt(
+          data,
+          undefined,
+          job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+        );
+        // The receipt is ready either way. The sweeper adds a send that Redis refuses.
+        if (message) await send(message).catch(warn);
       } catch {
         throw Error("Receipt job failed");
       }

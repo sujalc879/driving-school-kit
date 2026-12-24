@@ -9,7 +9,12 @@ import {
   receiptStore,
 } from "@ds/integrations/storage";
 import { dateOnly, financialYear } from "@ds/shared";
-import { paymentFieldsSchema, type ReceiptJob, receiptInputSchema } from "@ds/shared/contract";
+import {
+  paymentFieldsSchema,
+  type ReceiptJob,
+  receiptInputSchema,
+  type WaSendJob,
+} from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { renderPdf } from "./pdf.js";
 import type { ReceiptDocument } from "./template.js";
@@ -36,6 +41,14 @@ const pending = (id: string, { claimId, claimedAt }: Claim) => ({
   renderStatus: "pending" as const,
 });
 const released = { claimId: null, claimedAt: null };
+/** The receipt message that waits for this payment's PDF. */
+const waitingFor = (paymentId: string) =>
+  ({
+    relatedType: "m7_payment",
+    relatedId: paymentId,
+    status: "queued",
+    dispatchStartedAt: null,
+  }) as const;
 
 async function claimInput({ schoolId, receiptFileId: id }: ReceiptJob, claimId: string, at: Date) {
   return withSchool(schoolId, async (tx): Promise<Input | null | undefined> => {
@@ -135,11 +148,18 @@ export async function failReceipt(
   at: Date,
 ) {
   await withSchool(schoolId, async (tx) => {
-    const failed = await tx.receiptFile.updateMany({
+    const [failed] = await tx.receiptFile.updateManyAndReturn({
       where: pending(id, claim),
       data: { ...released, renderStatus: "failed" },
+      select: { kind: true, paymentId: true },
     });
-    if (!failed.count) return;
+    if (!failed) return;
+    // The receipt message can't go out without its PDF. This alert covers both.
+    if (failed.kind === "original")
+      await tx.message.updateMany({
+        where: waitingFor(failed.paymentId),
+        data: { ...released, status: "failed", errorCode: "receipt_unavailable" },
+      });
     const audit = await tx.auditLog.create({
       data: { schoolId, entity: "receipt_file", entityId: id, action: "receipt_failed", at },
     });
@@ -160,11 +180,12 @@ export async function failReceipt(
   });
 }
 
+/** Render one receipt. The worker that publishes an original returns its message to send. */
 export async function renderReceipt(
   job: ReceiptJob,
   deps: ReceiptDependencies = defaults,
   finalAttempt = false,
-) {
+): Promise<WaSendJob | undefined> {
   const { schoolId, receiptFileId: id } = job;
   const claim = { claimId: randomUUID(), claimedAt: deps.now() };
   const where = pending(id, claim);
@@ -173,12 +194,18 @@ export async function renderReceipt(
     if (input === undefined) return;
     if (!input) throw new Error("Invalid receipt inputs");
     const file = await publish(job, input, deps);
-    await withSchool(schoolId, (tx) =>
-      tx.receiptFile.updateMany({
+    const message = await withSchool(schoolId, async (tx) => {
+      const { count } = await tx.receiptFile.updateMany({
         where,
         data: { ...released, ...file, renderStatus: "ready" },
-      }),
-    );
+      });
+      if (!count || input.doc.kind !== "original") return null;
+      return tx.message.findFirst({
+        where: waitingFor(input.paymentId),
+        select: { id: true },
+      });
+    });
+    if (message) return { schoolId, messageId: message.id };
   } catch {
     if (finalAttempt) await failReceipt(job, claim, deps.now());
     else await withSchool(schoolId, (tx) => tx.receiptFile.updateMany({ where, data: released }));

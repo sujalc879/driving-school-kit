@@ -69,6 +69,7 @@ export async function startWhatsapp(driver = whatsappDriver()) {
     );
     worker.on("error", warn);
     return {
+      add: (job: WaJob) => addWhatsapp(queue, job),
       async sweep(at: Date) {
         await restoreHealth(queue);
         await sweepWhatsapp(queue, driver.name, at);

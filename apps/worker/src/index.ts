@@ -29,7 +29,7 @@ async function main() {
     swept.push(reports.close);
     const whatsapp = await startWhatsapp();
     swept.push(whatsapp.close);
-    consumers.push(await startReceipts(reports.sweep, whatsapp.sweep));
+    consumers.push(await startReceipts([reports.sweep, whatsapp.sweep], whatsapp.add));
   } catch (error) {
     await close();
     throw error;

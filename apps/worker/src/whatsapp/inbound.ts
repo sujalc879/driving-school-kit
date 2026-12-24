@@ -1,7 +1,8 @@
 import { retryIdentityConflicts, type Tx, withSchool } from "@ds/db";
-import { type CallbackEvent, callbackEventSchema, openWhatsapp } from "@ds/integrations/whatsapp";
+import type { CallbackEvent } from "@ds/integrations/whatsapp";
 import type { WaInboundJob, WaJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
+import { readCallback } from "./callback.js";
 import {
   changeIdentity,
   learnIdentity,
@@ -59,12 +60,6 @@ async function apply(tx: Tx, source: Source, event: CallbackEvent, at: Date): Pr
   const { schoolId } = source;
   const settled = await retryIdentityConflicts(tx);
   return { jobs: settled.map((callbackId) => ({ schoolId, callbackId })) };
-}
-
-export function readCallback(row: { id: string; schoolId: string; payloadEnc: string | null }) {
-  if (!row.payloadEnc) throw Error("Missing callback payload");
-  const payload = openWhatsapp(row.payloadEnc, row.schoolId, "callback", row.id);
-  return callbackEventSchema.parse(JSON.parse(payload));
 }
 
 /** Apply one stored event in a single transaction. Return the jobs to add after commit. */
