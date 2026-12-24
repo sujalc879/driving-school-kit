@@ -169,7 +169,7 @@ it.each<[string, Change]>([
   ["no_opt_in", editStudent({ whatsappOptIn: false })],
   // Seventeen at admission. Turning eighteen later changes nothing.
   ["guardian_consent_required", editStudent({ dob: new Date("2009-01-05") })],
-  ["contact_changed", editStudent({ phoneE164: "+919999800001" })],
+  ["contact_changed", editStudent({ phoneE164: "+919999910901" })],
   ["whatsapp_not_connected", editAccount({ status: "action_needed", statusReason: "x" })],
   ["whatsapp_not_connected", editAccount({ status: "connecting" })],
   ["whatsapp_not_connected", editAccount({ status: "disconnected" })],

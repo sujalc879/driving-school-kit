@@ -158,6 +158,22 @@ it("learns a business-scoped ID and honors STOP from the ID alone", async () => 
   expect(await school.person(meera.id)).toMatchObject({ waUserId: "IN.3", optedOutAt: null });
 });
 
+it("honors a STOP sent under a new ID before Meta announced the change", async () => {
+  const school = await connectedSchool();
+  const ravi = await school.student({ waUserId: "IN.1", waWabaId: school.account.wabaId });
+  const waiting = await school.message(ravi);
+  const stoppedAt = later(10);
+  await school.receive(say({ userId: "IN.7" }, "STOP"));
+  expect((await school.person(ravi.id)).optedOutAt).toBeNull();
+  later(20);
+  await school.receive(changed("IN.1", "IN.7"));
+  expect(await school.person(ravi.id)).toMatchObject({ waUserId: "IN.7", optedOutAt: stoppedAt });
+  expect(await school.read(waiting.id)).toMatchObject({
+    status: "skipped",
+    skipReason: "opted_out",
+  });
+});
+
 it("moves a changed ID, isolates conflicts and settles them after a correction", async () => {
   const school = await connectedSchool();
   const waWabaId = school.account.wabaId;

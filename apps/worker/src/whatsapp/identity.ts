@@ -53,6 +53,28 @@ export async function optOut(tx: Tx, student: Student, since: Date, at: Date) {
   await skipDeliveries(tx, { studentId: id }, "opted_out");
 }
 
+/**
+ * This person may have sent STOP while only their ID was known. Once the ID is linked to a
+ * student, it counts from then, unless the student gave consent afterwards.
+ */
+async function applyEarlierStop(
+  tx: Tx,
+  generationId: string,
+  student: Student,
+  userId: string,
+  at: Date,
+) {
+  const earlier = await tx.message.findMany({
+    where: { direction: "in", studentId: null, generationId, waUserId: userId },
+    orderBy: { createdAt: "asc" },
+    select: { body: true, createdAt: true },
+  });
+  const stop = earlier.find(
+    (m) => m.body && isOptOut(m.body) && !(student.optInAt && student.optInAt > m.createdAt),
+  );
+  if (stop) await optOut(tx, student, stop.createdAt, at);
+}
+
 export async function learnIdentity(
   tx: Tx,
   { schoolId, generationId, account }: Source,
@@ -72,17 +94,7 @@ export async function learnIdentity(
     after: { fields: ["whatsappIdentity"] },
     at,
   });
-  // This person may have sent STOP while only their ID was known. It counts from then,
-  // unless the student gave consent afterwards.
-  const earlier = await tx.message.findMany({
-    where: { direction: "in", studentId: null, generationId, waUserId: userId },
-    orderBy: { createdAt: "asc" },
-    select: { body: true, createdAt: true },
-  });
-  const stop = earlier.find(
-    (m) => m.body && isOptOut(m.body) && !(student.optInAt && student.optInAt > m.createdAt),
-  );
-  if (stop) await optOut(tx, student, stop.createdAt, at);
+  await applyEarlierStop(tx, generationId, student, userId, at);
 }
 
 /** Meta replaced a person's ID. Move it from the old ID only, never by guessing from a phone. */
@@ -126,5 +138,6 @@ export async function changeIdentity(
       createdAt: new Date(event.at),
     },
   });
+  await applyEarlierStop(tx, generationId, student, userId, at);
   return "changed";
 }

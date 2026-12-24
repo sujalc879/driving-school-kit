@@ -21,7 +21,8 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 01:43 IST) Step 4. Added `apps/api/src/modules/owner/whatsapp/`, the server configuration in `packages/integrations/src/whatsapp/config.ts`, and `apps/worker/src/whatsapp/{account,connect,health,probe,send,sweep,queue}.ts`. The sending core arrived here because the owner test needs it. Checked the rules by breaking them: 22 of 22 deliberate faults across Steps 3 and 4 fail a named test.
 - [x] (2026-12-25 01:53 IST) Step 5. Added `apps/api/src/modules/messages/delivery.ts` and `apps/worker/src/whatsapp/{student-message,callback}.ts`, switched the three producers to `m7_*` rows, and let the winning receipt render release its message. 33 of 33 deliberate faults across Steps 3 to 5 fail a named test. One of them first went unnoticed and led to a new test.
 - [x] (2026-12-25 02:12 IST) Step 6. Added message history, failures, receipt status and resend in `apps/api/src/modules/owner/whatsapp/history.ts`. Added `apps/app/src/api/hooks/whatsapp.ts`, `apps/app/src/owner/whatsapp/` and the `settings/whatsapp` screen, and updated Home, Settings, the student profile and payments. Installed `expo-web-browser` 58.1.0. `pnpm verify` passed 419 tests and `pnpm build` completed six builds. All 37 deliberate faults fail a named test. Four of them first went unnoticed and led to stronger tests. The Expo pages named in this step were not reachable (see Surprises).
-- [ ] (2026-12-24 23:52 IST) Step 7. Run separate web and DrivingSchoolTest walkthroughs, review changes and record evidence.
+- [x] (2026-12-25 02:21 IST) Step 7, web. Added the local-only helper `apps/worker/src/whatsapp/demo.ts` and ran the whole web walkthrough in Chromium on a fresh disposable pair (see Artifacts). It found one layout defect, now fixed: long choices ran off a 360 px screen. Updated `README.md`, `docs/ANDROID.md` and `docs/ARCHITECTURE.md`. Reviewed the whole change against the Code Review Rules, which found and fixed one lost STOP (see Surprises). `pnpm verify` passed 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. All 41 deliberate faults from Steps 6 and 7 fail a named test.
+- [ ] (2026-12-25 02:21 IST) Step 7, Android. Run the DrivingSchoolTest walkthrough on the owner's Mac. The cloud container has no emulator.
 - [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
 
 ## Surprises & Discoveries
@@ -47,6 +48,10 @@ The Expo documentation site is not reachable from the cloud container either. Th
 Two facts about Meta's sign-up popup need checking in live acceptance. Architecture says the browser receives the code, account ID and phone number ID. A partner guide says that the coexistence event can leave out the phone number ID. If so, the default choice would stop with "Meta did not return a phone number", and the server would have to look the number up in the account. Sources also disagree on whether v4 still wants `sessionInfoVersion`. The screen does not send it.
 
 The address for adding a payment method was first a guess. Meta's guide for customers of a Tech Provider names the WhatsApp Manager overview page, so the screen now links there. This comes from a search summary of that guide, not from the page itself.
+
+The final review found that a STOP could be lost. A student's WhatsApp ID can change, and Meta does not promise that the change arrives before the next message. A STOP sent under the new ID with a hidden number was stored unassigned, and the later change linked the student without applying it. Both ways of linking an ID now share one rule for an earlier STOP. The review also stopped showing the error of an old sign-up beside a working connection.
+
+The walkthrough's worker first looked for Chromium in a folder with another version, so no receipt was rendered. The receipt message stayed queued, as designed. After a restart with the correct path, the worker recovered the receipt and sent it within 15 seconds without a manual step.
 
 PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONFLICT` even when the row exists. Reconnecting the same connected number through Prisma's `upsert` therefore broke `whatsapp_accounts_connected_check`. The job now reads the locked row and then updates or creates it.
 
@@ -94,11 +99,29 @@ PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONF
 
 **2026-12-25 · Sign-in continues to WhatsApp settings.** The mobile app opens that page in a browser that is often signed out. The login page receives a fixed keyword, never an address, and only an owner continues there.
 
+**2026-12-25 · A failed try to replace a number is mentioned for one day.** The current number keeps working, so the screen says that the last try did not work and then lets it go. A sign-up that set up the current account no longer explains it once health checks pass.
+
 **2026-12-25 · Say why the owner test failed.** `whatsappStateSchema` gained `testReason`, so the screen can explain a hidden number, the school's own number or an expired phrase.
 
 ## Outcomes & Retrospective
 
-Planning and the unchanged baseline are complete. Implementation, migration rehearsal, client checks and provider acceptance remain open. Record the result of each step here, including differences between fake, simulated HTTP and live evidence.
+All seven local steps are built. An owner can connect a number, prove it, see each message and resend a failed one. Students' STOP, consent and the 60-second Undo window hold at the moment of sending.
+
+What the evidence covers:
+
+- **Simulated.** Tests and the web walkthrough use the fake driver. Signed callbacks go through the real webhook, database, queue and worker.
+- **Stubbed HTTP.** The live driver's requests are checked against recorded shapes. Meta has not received any of them.
+- **Not done.** No Android run, no message through Meta, no real sign-up popup and no App Review. `docs/BUILD_GUIDE.md` lists the live checks for M7.
+
+Meta has confirmed none of the following. Check them first in live acceptance:
+
+- the coexistence event names the phone number, not only the account;
+- the popup accepts the option names in `meta-signup.ts`;
+- webhooks use the field names in `webhook.ts` for people who hide their number;
+- `primary_funding_id` on the WhatsApp account shows that a payment method exists. If it does not, the school stays on "Waiting for Meta to confirm the payment method" and never sends;
+- a new number registers with the PIN that the owner chose.
+
+Left for M8: sending the owner alerts (`message_failed` and `whatsapp_action_needed`) as real pushes, and WhatsApp status and message logs in Admin.
 
 ## Context and Orientation
 
@@ -317,6 +340,20 @@ unset CLOCK_OVERRIDE META_APP_SECRET META_WEBHOOK_VERIFY_TOKEN
 At `75779e9` on 24 Dec 2026, all three test URLs were local `driving_school_test` with expected roles. Docker reported Postgres and Redis healthy. Biome checked 286 files, all six typechecks succeeded and all six uncached test tasks passed. The repeat run passed 21 shared, 13 integrations, 49 app, 76 DB, 80 API and 51 worker tests. These are baseline results. Add the first failing and passing assertion, migration evidence, suite totals, walkthrough results and limitations here as implementation proceeds.
 
 Step 2 rehearsals on 25 Dec 2026. Upgrade: the seven M6 migrations and seed, plus one disconnected account and six message rows typed `m4_tick`, `m5_payment` and `m5_admission`. After the eighth migration the fingerprint of those rows was unchanged, none had a new column set, and `inspect-demo` reported "each with three payments, one void, four snapshots and counters 1/2" before and after a second seed. Clean install: eight migrations, 23 tables and the same inspection result. The database suite grew from 76 to 84 tests.
+
+Web walkthrough on 25 Dec 2026, 02:11 to 02:21 IST, in Chromium with a moving clock, two demo schools and the fake drivers. No request left the machine.
+
+- A signed-out visit to `/settings/whatsapp` led to the login page and back.
+- Diya's lesson before connecting: "Not sent · WhatsApp was not connected". It stayed so after connecting.
+- Simulated sign-up: five approved templates, billing confirmed, owner test to do. After the signed phrase and delivery the page turned Connected by itself and stopped polling.
+- Aarav's lesson: undone once and skipped. The next one still waited at 55 seconds, was sent after 60 and then turned Read.
+- A ₹100 receipt was sent after its PDF was ready. The PDF downloaded. After a simulated failure a double tap on Resend made one request and one new attempt, with the same receipt number and no new payment. A second failure appeared once on Home and was resent from there.
+- STOP: the profile shows Opted out, the waiting lesson message and the next one were skipped, and no Resend is offered.
+- Tara, a minor without guardian consent: skipped with that reason. Her receipt still downloads.
+- Konkan's owner saw no connection, history or page of Deccan, also after switching accounts in one browser. A trainer could tick and undo, was turned away from every owner page and saw no money or message detail.
+- At 360 px: text at least 16 px, controls at least 48 px high, nothing wider than the screen.
+- Offline: buttons off, and nothing was sent on reconnecting.
+- API and worker logs and the audit log held no phone number, phrase or secret. All used payloads were erased. Each failure raised one owner alert.
 
 Sample proposed disconnected response, without credentials or a recipient.
 

@@ -49,7 +49,7 @@ export async function whatsappState(
   const signup = await tx.whatsappAttempt.findFirst({
     where: { kind: "signup", stage: { in: [...working, "completed", "failed"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { stage: true, errorCode: true },
+    select: { id: true, stage: true, errorCode: true, createdAt: true },
   });
   const connecting = working.includes(signup?.stage ?? "");
   const base = {
@@ -79,12 +79,14 @@ export async function whatsappState(
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { stage: true, expiresAt: true, errorCode: true },
   });
+  // A working connection stays in use while a new sign-up runs or after it fails. Mention a
+  // failed try for one day. The sign-up behind this account has no say once the account works.
+  const recent = signup && +signup.createdAt > +at - 86_400_000;
+  const failure = recent && signup.id !== account.generationId ? signup.errorCode : null;
   return {
     ...base,
     status: account.status,
-    // A working connection stays in use while a new sign-up runs or after it fails.
-    reason:
-      account.statusReason ?? (connecting ? "setup_in_progress" : (signup?.errorCode ?? null)),
+    reason: account.statusReason ?? (connecting ? "setup_in_progress" : failure),
     displayName: account.displayName,
     displayPhone: account.displayPhone,
     quality: account.qualityRating,

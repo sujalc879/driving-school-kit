@@ -23,17 +23,15 @@ type School = typeof a;
 beforeEach(() => publish.mockClear());
 afterEach(() => setTestNow(start));
 
+const signIn = async ({ app, schoolId }: School) =>
+  withSchool(schoolId, async (tx) => {
+    const owner = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+    return (await startSession(tx, app.authCrypto, owner, "web")).accessToken;
+  });
 /** Sign the owner in on the web and return a caller that keeps that session fresh. */
 async function browser(school: School) {
   const { authCrypto } = school.app;
-  const { accessToken } = await withSchool(school.schoolId, async (tx) =>
-    startSession(
-      tx,
-      authCrypto,
-      await tx.user.findFirstOrThrow({ where: { role: "owner" } }),
-      "web",
-    ),
-  );
+  const accessToken = await signIn(school);
   const identity = await authCrypto.readAccess(accessToken);
   if (!identity) throw Error();
   return async (path: string, payload: object, origin: string | null = "http://localhost:8081") =>
@@ -50,8 +48,8 @@ async function browser(school: School) {
 }
 const request = () => ({ clientRequestId: randomUUID() });
 const code = (response: { json(): { error: { code: string } } }) => response.json().error.code;
-const state = async (school: School) =>
-  whatsappStateSchema.parse((await school.call("GET", "whatsapp")).json());
+const state = async (school: School, bearer?: string) =>
+  whatsappStateSchema.parse((await school.call("GET", "whatsapp", undefined, bearer)).json());
 const attempt = (school: School, id: string) =>
   withSchool(school.schoolId, (tx) => tx.whatsappAttempt.findUniqueOrThrow({ where: { id } }));
 async function signup(
@@ -202,6 +200,23 @@ it("shows the connection, its checklist and why it needs attention", async () =>
     }),
   );
   expect(await state(c)).toMatchObject({ status: "connected", reason: "number_in_use" });
+  // The connection still works, so a failed try is old news after a day.
+  setTestNow("2027-01-05T06:00:02+05:30");
+  expect(await state(c, await signIn(c))).toMatchObject({ status: "connected", reason: null });
+  setTestNow(start);
+  // Nor does a sign-up explain an account that it set up itself and that works by now.
+  await withSchool(schoolId, (tx) =>
+    tx.whatsappAttempt.updateMany({
+      where: { id: account.generationId ?? "" },
+      data: {
+        stage: "failed",
+        errorCode: "templates_failed",
+        completedAt: null,
+        createdAt: new Date(+later + 2000),
+      },
+    }),
+  );
+  expect(await state(c)).toMatchObject({ status: "connected", reason: null });
   await update({ status: "action_needed", statusReason: "token_revoked" });
   expect(await state(c)).toMatchObject({ status: "action_needed", reason: "token_revoked" });
 

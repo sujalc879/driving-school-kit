@@ -97,9 +97,19 @@ export function reasonText(reason: string | null) {
   return reasons[reason] ?? (code ? `WhatsApp refused it (code ${code})` : "Contact support");
 }
 
+/** What the owner should know or do about the connection now. */
+export function connectionText({ status, reason }: Pick<WhatsappState, "status" | "reason">) {
+  const text = reasonText(reason);
+  // A connected number has no problem of its own. This is about a try to replace it.
+  return text && status === "connected" && reason !== "setup_in_progress"
+    ? `The last try to connect did not work. ${text}`
+    : text;
+}
+
+const explained: MessageView["status"][] = ["skipped", "failed", "uncertain"];
 export function messageText({ status, reason }: Pick<MessageView, "status" | "reason">) {
-  const why = reasonText(reason);
-  return why && status !== "historical" ? `${messageLabel[status]} · ${why}` : messageLabel[status];
+  const why = explained.includes(status) ? reasonText(reason) : null;
+  return why ? `${messageLabel[status]} · ${why}` : messageLabel[status];
 }
 
 const templateStatus = {

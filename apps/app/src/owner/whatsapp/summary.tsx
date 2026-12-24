@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { useMessageFailures, useWhatsapp } from "../../api/hooks/whatsapp";
 import { Button, styles } from "../../ui/forms";
 import { More, State, ui } from "../ui";
-import { connectionLabel, reasonText } from "./labels";
+import { connectionLabel, connectionText } from "./labels";
 import { MessageRow } from "./messages";
 
 /** Home shows whether messages go out, and every one that needs the owner. */
@@ -18,7 +18,7 @@ export function WhatsappSummary({ readOnly }: { readOnly: boolean }) {
       <State query={{ ...query, data }} />
       {data?.driver === "fake" && <Text style={ui.muted}>Simulation</Text>}
       {data && data.status !== "connected" && data.reason && (
-        <Text style={styles.text}>{reasonText(data.reason)}</Text>
+        <Text style={styles.text}>{connectionText(data)}</Text>
       )}
       {!!data?.failedCount && (
         <>

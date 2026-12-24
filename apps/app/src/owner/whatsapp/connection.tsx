@@ -4,7 +4,7 @@ import { Linking, Text, View } from "react-native";
 import type { useOwnerTest } from "../../api/hooks/whatsapp";
 import { Button, Notice, styles, useAction } from "../../ui/forms";
 import { ui } from "../ui";
-import { checklist, connectionLabel, reasonText, templateText } from "./labels";
+import { checklist, connectionLabel, connectionText, reasonText, templateText } from "./labels";
 
 // Meta's guide for customers of a Tech Provider sends them to this overview page.
 const managerUrl = "https://business.facebook.com/wa/manage/home";
@@ -21,7 +21,7 @@ export function Connection({ state }: { state: WhatsappState }) {
       )}
       {state.reason && (
         <Text accessibilityLiveRegion="polite" style={styles.text}>
-          {reasonText(state.reason)}
+          {connectionText(state)}
         </Text>
       )}
       {state.displayPhone && (

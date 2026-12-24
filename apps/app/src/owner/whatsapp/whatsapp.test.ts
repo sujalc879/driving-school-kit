@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WhatsappSettings from "../../../app/(owner)/settings/whatsapp";
 import { ApiError, type RequestApi } from "../../api/client";
 import { Connect as NativeConnect } from "./connect.native";
-import { checklist, messageText, reasonText, templateText } from "./labels";
+import { checklist, connectionText, messageText, reasonText, templateText } from "./labels";
 import { MessageHistory } from "./messages";
 import { type FacebookSdk, loadMeta, openSignup } from "./meta-signup";
 
@@ -361,6 +361,16 @@ it("explains every reason that the server can report", () => {
   expect(reasonText("meta_999")).toBe("WhatsApp refused it (code 999)");
   expect(reasonText(null)).toBeNull();
   expect(messageText({ status: "read", reason: null })).toBe("Read");
+  // A temporary refusal is tried again without the owner.
+  expect(messageText({ status: "queued", reason: "meta_130429" })).toBe("Waiting to send");
+  const expired = { reason: "code_expired" } as const;
+  expect(connectionText({ status: "disconnected", ...expired })).toBe(reasonText("code_expired"));
+  expect(connectionText({ status: "connected", ...expired })).toBe(
+    `The last try to connect did not work. ${reasonText("code_expired")}`,
+  );
+  expect(connectionText({ status: "connected", reason: "setup_in_progress" })).toBe(
+    reasonText("setup_in_progress"),
+  );
   expect(messageText({ status: "historical", reason: "x" })).toBe(
     "Recorded before WhatsApp was set up",
   );

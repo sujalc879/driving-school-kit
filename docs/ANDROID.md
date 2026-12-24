@@ -127,6 +127,14 @@ Sign in as `owner1@example.test` using the private demo output. Open **Fee colle
 
 On the Android 15 AOSP image, Bluetooth can be the only app that accepts XLSX. Android then goes directly to **Choose Bluetooth device**. To confirm the attachment while this screen is visible, run `scripts/android-emulator.sh adb shell dumpsys activity permissions | grep -oE 'Fee-collection-[0-9a-f-]+\.xlsx' | wc -l` and expect a positive count. Dismiss with Back. The PDF chooser displays the filename directly. Sign out and follow the verified cleanup steps.
 
+## Check WhatsApp on DrivingSchoolTest
+
+Use a fresh pair, private storage and secrets from the [M7 setup](plans/M7-whatsapp.md#validation-and-acceptance). Leave `CLOCK_OVERRIDE` empty so the 60-second Undo window can pass. Keep the web run independent. Start `scripts/android-emulator.sh run` and `scripts/android-emulator.sh metro 4104 8084` in persistent sessions, verify `scripts/android-emulator.sh status` and run `scripts/android-emulator.sh open 4104 8084`.
+
+Sign in as `owner1@example.test` using the private demo output. Open **Settings → WhatsApp settings → Continue in browser**. The emulator's browser should open `http://localhost:8084/settings/whatsapp` with nothing else in the address. Sign in there, choose **Simulate connection** and return to the app. The status should refresh by itself. If the image has no usable browser, expect a clear message, then finish this step in a browser on the Mac and note the missing handoff.
+
+Start the owner test in the app and run the helper's `confirm` command. Repeat the delivery, resend and STOP steps from the [walkthrough](plans/M7-whatsapp.md#validation-and-acceptance). Check that long choices wrap and that every control is easy to tap. Sign out and follow the verified cleanup steps. This walkthrough has not been run yet. The web app was checked at phone size in a desktop browser.
+
 ## Installation and troubleshooting
 
 This Mac uses Apple M4, 16 GiB RAM and Hypervisor.Framework. The AVD uses the Pixel 6 hardware profile with a 1080 × 2400 display, 400 dpi, four virtual CPUs, 3072 MiB RAM, a 6 GiB data partition and host graphics. Keyboard input is enabled. Cameras, audio and snapshots are disabled for testing. Android 15 AOSP ARM64 has no Google Play services. Test real notification integrations separately when they are introduced.
