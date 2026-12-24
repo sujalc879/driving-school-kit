@@ -1,4 +1,6 @@
 import { dateOnly, isMinor, istDate } from "./calendar.ts";
+import type { WaJob } from "./contract/whatsapp.ts";
+
 export type Consent = {
   dob: Date;
   optedOutAt: Date | null;
@@ -23,8 +25,6 @@ export function skipReason(
     return "guardian_consent_required";
   return connected ? null : "whatsapp_not_connected";
 }
-
-import type { WaJob } from "./contract/whatsapp.ts";
 
 export function whatsappDestination(job: WaJob) {
   if ("messageId" in job) return { task: "whatsapp.send", jobId: `send-${job.messageId}` };

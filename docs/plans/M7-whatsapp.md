@@ -15,7 +15,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-24 23:52 IST) Drafted the only changed file, `docs/plans/M7-whatsapp.md`. Opened a separate setup conversation for the owner. No live setup.
 - [x] (2026-12-24 23:52 IST) Checked the 12 sections in order, eight shell examples for syntax, sample response and whitespace. Repeated `pnpm verify` with only the plan added. All 290 existing tests passed.
 - [x] (2026-12-25 00:22 IST) Owner approved all seven local steps including ADR-009 and the owner test. Rechecked test targets and service health.
-- [ ] (2026-12-24 23:52 IST) Step 1. Define contracts, consent checks, five templates and both drivers.
+- [x] (2026-12-25 01:01 IST) Step 1. Defined contracts, consent checks, five templates and both drivers. Merged to `main` in pull request 9 with a failing typecheck. Repaired the encryption binding test in `packages/integrations/src/whatsapp/whatsapp.test.ts`. `pnpm verify` passed 303 tests: 27 shared, 20 integrations, 49 app, 76 DB, 80 API and 51 worker.
 - [ ] (2026-12-24 23:52 IST) Step 2. Rehearse the database upgrade, callback routing and recovery records.
 - [ ] (2026-12-24 23:52 IST) Step 3. Implement signed webhook intake and inbound processing.
 - [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
@@ -34,6 +34,8 @@ The M4 and M5 message writers already populate the five business events. A queue
 
 `apps/api/src/plugins/{auth,app-version}.ts` protect /v1 routes by default. Meta has neither an application session nor an app version. `packages/db/prisma/schema.prisma` has a unique phone number ID, a non-unique student WhatsApp identity index and no durable callback record. Both server development tasks in `turbo.json` lack Meta settings. `apps/app/package.json` uses Expo 58 and lacks `expo-web-browser`.
 
+The first version of Step 1 referred to an undeclared `args` in the encryption test. The assertion only expected any error, so the test passed at runtime on a `ReferenceError` while `tsc` failed. The test now matches the authentication error. The encryption itself was correct.
+
 ## Decision Log
 
 **2026-12-24 · Proposed for approval.** Follow Architecture “WhatsApp design” and ADR-009. Our company is the Tech Provider, the software provider that connects customers through Meta. Each school owns its WhatsApp Business Account (WABA), number, templates, token and direct Meta billing. Offer Embedded Signup v4, Meta's hosted connection process. Default to coexistence, which keeps the school's existing WhatsApp Business app available for replies. Also support an unused number. No company-wide sender, new inbox or admin send controls. Reserve the operator's SIM until its intended use is clear. Use only synthetic identifiers in development.
@@ -43,6 +45,10 @@ The M4 and M5 message writers already populate the five business events. A queue
 **2026-12-24 · Proposed for approval.** Use a narrowly scoped database lookup modelled on ADR-020 to resolve a verified provider phone ID. Keep all callback data within its school. Keep M5 payment responses compatible by obtaining live delivery states from a separate owner query. Block automatic repetition when a send may have reached Meta but the result was lost. A request timeout alone cannot prove a message was rejected.
 
 **2026-12-24 · Work boundary.** Approval of the implementation covers code, offline tests, disposable migrations and local walkthroughs. Do not register a number, change accounts, expose a tunnel, use real recipients, send real pushes or messages, make payments, submit templates or App Review, or publish Git changes as part of those checks. Keep the personal device and USB forwards untouched.
+
+**2026-12-25 · Owner instruction.** Commit and push each finished step to `m7-whatsapp`. This replaces the earlier instruction to leave the work uncommitted. Open no pull request without a separate request. Work now runs in a Linux cloud container with Node 26.14.0, Postgres 17 and Redis 7 from the repository's compose file. The Android walkthrough still needs the owner's Mac.
+
+**2026-12-25 · Opt-out has no way back in M7.** Architecture keeps every opt-out in force and defines no opt-in keyword. Keep STOP permanent per school and student until the owner decides otherwise.
 
 ## Outcomes & Retrospective
 
@@ -88,7 +94,7 @@ Before touching Expo APIs, verify the current major in `apps/app/package.json`, 
 
 Show connection, failed count and access to affected students on Home. In student history present dated outgoing events, status, readable skip or failure reason, latest resend and opt-out badge. Keep the current receipt controls independent. Use session-scoped query keys, cursor pagination, explicit retry with the same request UUID after a lost response, disabled pending and read-only writes, bounded foreground polling, offline feedback, refocus refresh and cache cleanup on logout. Provide empty, loading and actionable error states. Use India date and time formatting, English text, minimum 16 px body and 48 px targets. No color-only meaning. No messaging history, financial fields or owner controls in trainer responses or screens.
 
-**Step 7. Acceptance and documentation.** Update `README.md`, `docs/ANDROID.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and this plan with actual outcomes. Document live prerequisites, unverified provider details and remaining M8 work. Run both walkthroughs separately. Review tracked and new files against every root Code Review Rule. Verify lockfile, migrations, audit coverage, trainer responses, secret handling and replay safety. Leave uncommitted on the existing branch.
+**Step 7. Acceptance and documentation.** Update `README.md`, `docs/ANDROID.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and this plan with actual outcomes. Document live prerequisites, unverified provider details and remaining M8 work. Run both walkthroughs separately. Review tracked and new files against every root Code Review Rule. Verify lockfile, migrations, audit coverage, trainer responses, secret handling and replay safety. Commit and push each finished step to the existing branch.
 
 ## Concrete Steps
 
@@ -188,7 +194,7 @@ git diff --check
 git status -sb
 ```
 
-Expect six builds including a web export. Check new files separately since ordinary diffs omit them. Do not commit, push, create a pull request or merge.
+Expect six builds including a web export. Check new files separately since ordinary diffs omit them. Commit and push finished steps to `m7-whatsapp` only. Do not create a pull request or merge.
 
 ## Validation and Acceptance
 
