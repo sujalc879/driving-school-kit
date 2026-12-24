@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { withSchool } from "@ds/db";
+import { fakeSignup } from "@ds/shared/contract";
 import { expect, it } from "vitest";
 import { startSession } from "../auth/session.js";
 import { fixture, trainerPhone } from "./fixtures.js";
@@ -47,6 +48,7 @@ it("guards every owner setup route", async () => {
     `students/${id}`,
     "schedule?date=2027-01-04&view=day",
     `free-slots?${new URLSearchParams(slot)}`,
+    "whatsapp",
   ];
   const writes: [Parameters<typeof call>[0], string, object?][] = [
     [
@@ -86,6 +88,13 @@ it("guards every owner setup route", async () => {
     ["PATCH", `students/${id}`, contact],
     ["DELETE", `students/${id}`],
     ["PATCH", `enrollments/${id}/trainer`, { trainerId: id }],
+    ["POST", "whatsapp/signup", { clientRequestId: id }],
+    [
+      "POST",
+      "whatsapp/connect",
+      { attemptId: id, state: "state", mode: "coexistence", ...fakeSignup(id) },
+    ],
+    ["POST", "whatsapp/test", { clientRequestId: id }],
   ];
   for (const [method, path, body] of [
     ...reads.map((p) => ["GET", p, undefined] as const),

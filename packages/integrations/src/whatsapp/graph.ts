@@ -3,10 +3,11 @@ import { WhatsappError } from "./types.js";
 
 export const graphId = z.string().regex(/^\d{1,40}$/);
 export const tokenSchema = z.string().min(1).max(8192).regex(/^\S+$/);
+export const graphVersionSchema = z.string().regex(/^v\d{1,3}\.\d{1,2}$/);
 const configSchema = z.object({
   appId: graphId,
   appSecret: tokenSchema,
-  graphVersion: z.string().regex(/^v\d{1,3}\.\d{1,2}$/),
+  graphVersion: graphVersionSchema,
 });
 const rejection = z.object({
   error: z.object({ code: z.int(), is_transient: z.boolean().optional() }),

@@ -12,6 +12,7 @@ import {
   WhatsappError,
   whatsappDigest,
   whatsappDriver,
+  whatsappServer,
 } from "./index.js";
 
 it("binds ciphertext to its school, purpose and attempt", () => {
@@ -136,6 +137,35 @@ it("defaults to isolated simulations, validates inputs and requires live configu
   await expect(
     fake.send(account, { ...receipt, documentUrl: "http://localhost/receipt" }),
   ).rejects.toThrow(WhatsappError);
+});
+
+it("refuses to serve live WhatsApp with a missing setting and shows no real ID in a simulation", () => {
+  const live = {
+    WHATSAPP_DRIVER: "meta",
+    META_APP_ID: "55",
+    META_APP_SECRET: "app-secret",
+    META_ES_CONFIG_ID: "66",
+    META_GRAPH_VERSION: "v25.0",
+    META_WEBHOOK_VERIFY_TOKEN: "verify",
+  };
+  expect(whatsappServer(live)).toEqual({
+    driver: "meta",
+    appSecret: "app-secret",
+    verifyToken: "verify",
+    signup: { appId: "55", configId: "66", graphVersion: "v25.0" },
+  });
+  for (const name of Object.keys(live).slice(1))
+    for (const value of [undefined, "", " "])
+      expect(() => whatsappServer({ ...live, [name]: value }), name).toThrow(
+        "Invalid WhatsApp configuration",
+      );
+  expect(() => whatsappServer({ NODE_ENV: "production" })).toThrow();
+  const simulated = whatsappServer({ ...live, WHATSAPP_DRIVER: "fake", META_APP_SECRET: "" });
+  expect(simulated).toMatchObject({
+    driver: "fake",
+    appSecret: undefined,
+    signup: { appId: "0", configId: "0" },
+  });
 });
 
 it("checks the app, both WABA permissions and phone membership before binding", async () => {

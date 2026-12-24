@@ -44,10 +44,10 @@ export type ConnectedSchool = {
 let sequence = 0;
 export const nextPhone = () => `+9199997${String(++sequence).padStart(5, "0")}`;
 
-/** A school with an owner, a trainer, a course and a verified fake connection. */
-export async function connectedSchool(): Promise<ConnectedSchool> {
+/** A school with an owner, a trainer and a course. */
+export async function plainSchool() {
   const schoolId = randomUUID();
-  const ids = await withSchool(schoolId, async (tx) => {
+  return withSchool(schoolId, async (tx) => {
     await tx.school.create({
       data: { id: schoolId, name: "Demo Driving School", receiptPrefix: "TMS" },
     });
@@ -59,8 +59,14 @@ export async function connectedSchool(): Promise<ConnectedSchool> {
       data: { ...person, role: "trainer", name: "Trainer", phoneE164: nextPhone() },
     });
     const course = await tx.course.create({ data: { schoolId, name: "Car", feePaise: 600000 } });
-    return { ownerId: owner.id, trainerId: trainer.id, courseId: course.id };
+    return { schoolId, ownerId: owner.id, trainerId: trainer.id, courseId: course.id };
   });
+}
+
+/** Add a verified fake connection. */
+export async function connectedSchool(): Promise<ConnectedSchool> {
+  const ids = await plainSchool();
+  const { schoolId } = ids;
   const account = await withSchool(schoolId, async (tx) => {
     const created = await makeWhatsapp(tx, schoolId, now());
     return tx.whatsappAccount.update({
@@ -153,5 +159,5 @@ export async function connectedSchool(): Promise<ConnectedSchool> {
     within((tx) => tx.message.findUniqueOrThrow({ where: { id } }));
   const person: ConnectedSchool["person"] = (id) =>
     within((tx) => tx.student.findUniqueOrThrow({ where: { id } }));
-  return { ...ids, schoolId, account, within, student, message, store, receive, read, person };
+  return { ...ids, account, within, student, message, store, receive, read, person };
 }

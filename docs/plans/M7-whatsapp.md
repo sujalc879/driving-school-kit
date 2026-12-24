@@ -18,7 +18,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 01:01 IST) Step 1. Defined contracts, consent checks, five templates and both drivers. Merged to `main` in pull request 9 with a failing typecheck. Repaired the encryption binding test in `packages/integrations/src/whatsapp/whatsapp.test.ts`. `pnpm verify` passed 303 tests: 27 shared, 20 integrations, 49 app, 76 DB, 80 API and 51 worker.
 - [x] (2026-12-25 01:15 IST) Step 2. Added migration `20261224193910_m7_whatsapp`, `packages/db/src/whatsapp.ts`, database tests and factories. Rehearsed the upgrade from a seeded M6 database and a clean install on disposable pairs. Accepted ADR-009, added ADR-029 and updated Architecture. `pnpm verify` passed 312 tests.
 - [x] (2026-12-25 01:32 IST) Step 3. Added the signed callback route in `apps/api/src/webhooks/whatsapp.ts`, the narrow guard exemption in `apps/api/src/plugins/signed-webhook.ts`, payload parsing and signatures in `packages/integrations/src/whatsapp/{webhook,signature}.ts`, and the inbound consumer, identity, status and recovery code in `apps/worker/src/whatsapp/`. The first test failed with 404 before the route existed and passes with 401 now. 338 tests pass.
-- [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
+- [x] (2026-12-25 01:43 IST) Step 4. Added `apps/api/src/modules/owner/whatsapp/`, the server configuration in `packages/integrations/src/whatsapp/config.ts`, and `apps/worker/src/whatsapp/{account,connect,health,probe,send,sweep,queue}.ts`. The sending core arrived here because the owner test needs it. Checked the rules by breaking them: 22 of 22 deliberate faults across Steps 3 and 4 fail a named test.
 - [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
 - [ ] (2026-12-24 23:52 IST) Step 6. Add owner history, resend, Settings, Home and payment status on web and native.
 - [ ] (2026-12-24 23:52 IST) Step 7. Run separate web and DrivingSchoolTest walkthroughs, review changes and record evidence.
@@ -41,6 +41,8 @@ Prisma generated an unrelated rewrite of the `schools.working_days` default. It 
 Meta's documentation site is not reachable from the cloud container. Public search results of its reference pages name `contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id`, `system.user_id` and `system.previous_user_id`, and say that phone fields can be missing. No complete official example was read. Treat these shapes as unverified until live acceptance. The parser accepts every identifier as optional.
 
 Running API tests against a database that another suite had not just emptied exposed a fixed phone number ID in a new test. The API suite shares its database between files, so its fixtures now use random identifiers.
+
+PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONFLICT` even when the row exists. Reconnecting the same connected number through Prisma's `upsert` therefore broke `whatsapp_accounts_connected_check`. The job now reads the locked row and then updates or creates it.
 
 ## Decision Log
 
@@ -67,6 +69,12 @@ Running API tests against a database that another suite had not just emptied exp
 **2026-12-25 · An unassigned STOP still counts.** A person who hides their number can send STOP before we know which student they are. Keep the text unassigned. When a later event links that ID to a student, apply the STOP from the time it was sent, unless the student gave consent afterwards.
 
 **2026-12-25 · A conflict settles itself after a correction.** An event that points to two people stays failed with its payload. Changing the student's phone or a confirmed ID change returns such events to the queue.
+
+**2026-12-25 · A signup lasts 30 minutes.** Meta's popup can include creating a business and verifying a phone. The attempt still works once, for one owner and one web session. The owner test phrase lasts 10 minutes.
+
+**2026-12-25 · Before the first connection, a gap is a waiting step. Afterwards it is a problem.** Pending templates, billing, the number and the test keep a new account `connecting`. The same gap in an account that was once connected sets `action_needed`. Rejected, paused or disabled templates, a red quality rating and lost access always need action. If Meta omits billing from an answer, earlier proof stands.
+
+**2026-12-25 · Health jobs are not retained after failure.** They repeat and hold no record to review. A retained job would block the next check, because the job ID is stable.
 
 ## Outcomes & Retrospective
 

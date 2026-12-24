@@ -1,6 +1,7 @@
 import { type Student, skipDeliveries, type Tx } from "@ds/db";
 import type { CallbackEvent } from "@ds/integrations/whatsapp";
 import { isOptOut } from "@ds/shared";
+import type { WaJob } from "@ds/shared/contract";
 import { recordChange } from "./records.js";
 
 export type Person = Pick<CallbackEvent, "wabaId" | "phone" | "userId">;
@@ -8,8 +9,10 @@ export type Person = Pick<CallbackEvent, "wabaId" | "phone" | "userId">;
 export type Source = {
   schoolId: string;
   generationId: string;
-  account: { wabaId: string | null };
+  account: { wabaId: string | null; displayPhone: string | null };
 };
+/** An event with a failure keeps its payload and blocks any send it could affect. */
+export type Outcome = { failure?: string; jobs?: WaJob[] };
 
 const holder = (tx: Tx, waWabaId: string, waUserId: string) =>
   tx.student.findFirst({

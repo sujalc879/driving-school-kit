@@ -5,8 +5,8 @@ import {
   callbackKey,
   sealWhatsapp,
   verifyWhatsappSignature,
+  type WhatsappServer,
   webhookBatches,
-  whatsappDriverName,
 } from "@ds/integrations/whatsapp";
 import type { WaInboundJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
@@ -31,7 +31,10 @@ function batches(body: Buffer) {
   }
 }
 
-async function store({ wabaId, phoneNumberId, events }: CallbackBatch): Promise<WaInboundJob[]> {
+async function store(
+  { wabaId, phoneNumberId, events }: CallbackBatch,
+  driver: WhatsappServer["driver"],
+): Promise<WaInboundJob[]> {
   // An unknown number gets the same answer as a known one.
   const schoolId = await findSchoolForWhatsapp(phoneNumberId);
   if (!schoolId) return [];
@@ -40,7 +43,7 @@ async function store({ wabaId, phoneNumberId, events }: CallbackBatch): Promise<
       where: {
         phoneNumberId,
         wabaId,
-        driver: whatsappDriverName(),
+        driver,
         status: { not: "disconnected" },
       },
       select: { id: true, generationId: true },
@@ -69,9 +72,9 @@ async function store({ wabaId, phoneNumberId, events }: CallbackBatch): Promise<
   });
 }
 
-export async function whatsappWebhook(app: FastifyInstance, options: { publish: Publish }) {
-  const secret = process.env.META_APP_SECRET;
-  const verifyToken = process.env.META_WEBHOOK_VERIFY_TOKEN;
+type Options = { publish: Publish; whatsapp: WhatsappServer };
+export async function whatsappWebhook(app: FastifyInstance, { publish, whatsapp }: Options) {
+  const { appSecret, verifyToken, driver } = whatsapp;
   const config = { signedWebhook: true } as const;
 
   // Keep the exact bytes that Meta signed. This parser applies to these routes only.
@@ -95,7 +98,7 @@ export async function whatsappWebhook(app: FastifyInstance, options: { publish: 
     async ({ body, headers }, reply) => {
       if (
         !Buffer.isBuffer(body) ||
-        !verifyWhatsappSignature(body, headers["x-hub-signature-256"], secret)
+        !verifyWhatsappSignature(body, headers["x-hub-signature-256"], appSecret)
       )
         throw new AppError(401, "WHATSAPP_SIGNATURE_INVALID", "Invalid signature");
       const received = batches(body);
@@ -103,14 +106,14 @@ export async function whatsappWebhook(app: FastifyInstance, options: { publish: 
       try {
         // Each school commits on its own. After a failure Meta sends the whole batch again
         // and the stored events are skipped.
-        for (const batch of received) jobs.push(...(await store(batch)));
+        for (const batch of received) jobs.push(...(await store(batch, driver)));
       } catch {
         throw new AppError(503, "SERVICE_UNAVAILABLE", "Could not store the event");
       } finally {
         // Never keep Meta waiting for Redis. The sweeper recovers a lost job.
         void publishAll(
           jobs.map((job) => ({ job })),
-          options.publish,
+          publish,
         );
       }
       return reply.code(200).send();

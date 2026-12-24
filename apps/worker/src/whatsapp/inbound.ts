@@ -2,17 +2,26 @@ import { retryIdentityConflicts, type Tx, withSchool } from "@ds/db";
 import { type CallbackEvent, callbackEventSchema, openWhatsapp } from "@ds/integrations/whatsapp";
 import type { WaInboundJob, WaJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
-import { changeIdentity, learnIdentity, matchStudent, optOut, type Source } from "./identity.js";
+import {
+  changeIdentity,
+  learnIdentity,
+  matchStudent,
+  type Outcome,
+  optOut,
+  type Source,
+} from "./identity.js";
+import { receiveChallenge } from "./probe.js";
 import { lockSchool } from "./records.js";
 import { applyStatus, UnmatchedStatus } from "./status.js";
 
-/** An event with a failure keeps its payload and blocks any send it could affect. */
-type Outcome = { failure?: string; jobs?: WaJob[] };
 type Inbound = Extract<CallbackEvent, { kind: "message" | "opt_out" }>;
 
 async function receive(tx: Tx, source: Source, event: Inbound, at: Date): Promise<Outcome> {
   const { schoolId, generationId } = source;
-  const { student, conflicts } = await matchStudent(tx, event);
+  const match = await matchStudent(tx, event);
+  const { student, conflicts } = match;
+  const jobs = await receiveChallenge(tx, source, event, match, at);
+  if (jobs) return { jobs };
   if (conflicts.length) return { failure: "identity_conflict" };
   const sentAt = new Date(event.at);
   // Unmatched text stays unassigned. The owner reads replies in the WhatsApp Business app.
@@ -42,7 +51,7 @@ async function receive(tx: Tx, source: Source, event: Inbound, at: Date): Promis
 }
 
 async function apply(tx: Tx, source: Source, event: CallbackEvent, at: Date): Promise<Outcome> {
-  if (event.kind === "status") return { failure: await applyStatus(tx, source, event, at) };
+  if (event.kind === "status") return applyStatus(tx, source, event, at);
   if (event.kind !== "identity") return receive(tx, source, event, at);
   const result = await changeIdentity(tx, source, event, at);
   if (result === "conflict") return { failure: "identity_conflict" };
@@ -69,7 +78,7 @@ export async function processCallback(
       await lockSchool(tx);
       const row = await tx.whatsappCallback.findFirst({
         where: { id, status: "pending" },
-        include: { account: { select: { wabaId: true } } },
+        include: { account: { select: { wabaId: true, displayPhone: true } } },
       });
       if (!row) return [];
       const { failure, jobs = [] } = await apply(tx, row, readCallback(row), at);

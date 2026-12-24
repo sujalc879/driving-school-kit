@@ -39,11 +39,11 @@ it("recovers a stored event that Redis lost and closes one that used every attem
   const read = () =>
     school.within((tx) => tx.whatsappCallback.findUniqueOrThrow({ where: { id: callbackId } }));
   const { add, getJob, queue } = fakeQueue();
-  await sweepWhatsapp(queue, now());
+  await sweepWhatsapp(queue, "fake", now());
   expect(add).not.toHaveBeenCalled();
 
   setTestNow(later);
-  await sweepWhatsapp(queue, now());
+  await sweepWhatsapp(queue, "fake", now());
   expect(add.mock.calls).toEqual([
     [
       "whatsapp.inbound",
@@ -67,7 +67,7 @@ it("recovers a stored event that Redis lost and closes one that used every attem
     retained("whatsapp.inbound", { ...job, callbackId: randomUUID() }, true),
   ]) {
     getJob.mockResolvedValueOnce(other);
-    await sweepWhatsapp(queue, now());
+    await sweepWhatsapp(queue, "fake", now());
     expect((await read()).status).toBe("pending");
   }
   expect(warning).toHaveBeenCalledTimes(3);
@@ -75,7 +75,7 @@ it("recovers a stored event that Redis lost and closes one that used every attem
   expect(add).toHaveBeenCalledOnce();
 
   getJob.mockResolvedValueOnce(retained("whatsapp.inbound", job, true));
-  await sweepWhatsapp(queue, now());
+  await sweepWhatsapp(queue, "fake", now());
   expect(await read()).toMatchObject({ status: "failed", errorCode: "processing_failed" });
   expect((await read()).payloadEnc).toMatch(/^v1\./);
 });
@@ -87,7 +87,7 @@ it("scans every school when one queue call fails", async () => {
   setTestNow(later);
   const { add, queue } = fakeQueue();
   add.mockRejectedValueOnce(new Error("queue unavailable"));
-  await expect(sweepWhatsapp(queue, now())).rejects.toThrow("WhatsApp recovery incomplete");
+  await expect(sweepWhatsapp(queue, "fake", now())).rejects.toThrow("WhatsApp recovery incomplete");
   expect(add).toHaveBeenCalledTimes(2);
 });
 

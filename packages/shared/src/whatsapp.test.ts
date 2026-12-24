@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { type Consent, isOptOut, skipReason } from "./whatsapp.ts";
+import { type Consent, challengeText, isOptOut, skipReason } from "./whatsapp.ts";
 
 const admission = new Date("2026-12-24T18:30:00Z");
 const student: Consent = {
@@ -63,4 +63,10 @@ it("matches only a whole opt-out word, ignoring case, spaces and invisible chara
     "unsubscribed",
   ])
     expect(isOptOut(text), text).toBe(false);
+});
+it("reads a test phrase however it was typed and nothing else", () => {
+  for (const text of ["TEST 7K3M-Q9XD", "test7k3mq9xd", " Test 7k3m q9xd. "])
+    expect(challengeText(text), text).toBe("TEST7K3MQ9XD");
+  for (const text of ["", "TEST", "TEST 7K3M", "Please TEST 7K3M-Q9XD", "7K3M-Q9XD", "STOP"])
+    expect(challengeText(text), text).toBeNull();
 });

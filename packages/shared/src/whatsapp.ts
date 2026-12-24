@@ -45,3 +45,12 @@ export function isOptOut(text: string) {
       .toLowerCase(),
   );
 }
+
+/** Read an owner test phrase, ignoring case, spaces and punctuation. Other text gives null. */
+export function challengeText(text: string) {
+  const compact = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  return /^TEST[A-Z0-9]{8}$/.test(compact) ? compact : null;
+}

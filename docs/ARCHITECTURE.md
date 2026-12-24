@@ -260,7 +260,7 @@ The trainer taps **Absent**. The session becomes `absent`, and the lesson count 
 
 ### H. Connect WhatsApp (once per school)
 
-1. The owner opens **Settings → WhatsApp → Connect**. This runs on the web, because it needs Meta's JavaScript SDK popup. In the app, the button opens the web page in the browser. The API starts a signup attempt that is valid for 15 minutes and belongs to this owner, web session and school. Only the same session on the app's own origin can complete it.
+1. The owner opens **Settings → WhatsApp → Connect**. This runs on the web, because it needs Meta's JavaScript SDK popup. In the app, the button opens the web page in the browser. The API starts a signup attempt that is valid for 30 minutes and belongs to this owner, web session and school. Only the same session on the app's own origin can complete it.
 2. Meta's **Embedded Signup** runs:
    - The owner logs in with Facebook and picks or creates their business portfolio.
    - *Default:* they choose **"Connect my existing WhatsApp Business app"** (coexistence) and confirm with the code shown in their app.

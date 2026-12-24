@@ -1,5 +1,8 @@
 import type { Prisma, Tx } from "@ds/db";
 
+/** A claim older than two minutes belongs to a worker that stopped. */
+export const staleBefore = (at: Date) => new Date(+at - 120_000);
+
 /** Serialize with owner edits, sends and other events for this school. */
 export async function lockSchool(tx: Tx) {
   await tx.$queryRaw`SELECT id FROM schools FOR UPDATE`;

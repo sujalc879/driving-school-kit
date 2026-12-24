@@ -1,7 +1,9 @@
 import { type MessageStatus, skipDeliveries, type Tx } from "@ds/db";
 import type { CallbackEvent } from "@ds/integrations/whatsapp";
-import { learnIdentity, matchStudent, type Source } from "./identity.js";
-import { alertOwner } from "./records.js";
+import type { WaJob } from "@ds/shared/contract";
+import { learnIdentity, matchStudent, type Outcome, type Source } from "./identity.js";
+import { settleOwnerTest } from "./probe.js";
+import { reportFailure } from "./send.js";
 
 type StatusEvent = Extract<CallbackEvent, { kind: "status" }>;
 
@@ -22,8 +24,13 @@ function isNews(current: MessageStatus, reported: StatusEvent["status"]) {
   return progress[reported] > progress[current];
 }
 
-export async function applyStatus(tx: Tx, source: Source, event: StatusEvent, at: Date) {
-  const { schoolId, generationId } = source;
+export async function applyStatus(
+  tx: Tx,
+  source: Source,
+  event: StatusEvent,
+  at: Date,
+): Promise<Outcome> {
+  const { generationId } = source;
   const message = await tx.message.findFirst({
     where: {
       direction: "out",
@@ -33,11 +40,13 @@ export async function applyStatus(tx: Tx, source: Source, event: StatusEvent, at
   });
   if (!message) throw new UnmatchedStatus();
   // Our ID and Meta's must name the same transmission.
-  if (message.waMessageId && message.waMessageId !== event.id) return "provider_id_mismatch";
+  if (message.waMessageId && message.waMessageId !== event.id)
+    return { failure: "provider_id_mismatch" };
   const { id, studentId } = message;
+  let jobs: WaJob[] = [];
 
   if (isNews(message.status, event.status)) {
-    await tx.message.update({
+    const updated = await tx.message.update({
       where: { id },
       data: {
         status: event.status,
@@ -50,21 +59,16 @@ export async function applyStatus(tx: Tx, source: Source, event: StatusEvent, at
         dispatchStartedAt: message.dispatchStartedAt ?? at,
       },
     });
-    if (event.status === "failed")
-      await alertOwner(tx, {
-        schoolId,
-        entity: "message",
-        entityId: id,
-        action: "message_failed",
-        after: { error: event.error },
-        at,
-      });
+    if (updated.relatedType === "m7_owner_test") jobs = await settleOwnerTest(tx, updated, at);
+    else if (event.status === "failed")
+      await reportFailure(tx, updated, event.error ?? "meta_unknown", at);
     else if (event.status !== "sent") await skipLaterAttempts(tx, id);
   }
   if (studentId) {
     const { student } = await matchStudent(tx, event);
     if (student?.id === studentId) await learnIdentity(tx, source, student, event, at);
   }
+  return { jobs };
 }
 
 /** The student has this message, so an unsent resend of it is no longer needed. */
