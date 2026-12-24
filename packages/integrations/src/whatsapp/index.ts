@@ -1,9 +1,10 @@
 import { z } from "zod";
-import { FakeWhatsapp } from "./fake.js";
+import { FakeWhatsapp, fakeWebhook } from "./fake.js";
 import { MetaWhatsapp } from "./meta.js";
 import type { WhatsappDriver } from "./types.js";
 
 export { openWhatsapp, sealWhatsapp, whatsappDigest } from "./crypto.js";
+export { verifyWhatsappSignature, whatsappSignature } from "./signature.js";
 export { templateDefinitions, templateValues } from "./templates.js";
 export {
   type Health,
@@ -12,7 +13,14 @@ export {
   type WhatsappDriver,
   WhatsappError,
 } from "./types.js";
-export { FakeWhatsapp, MetaWhatsapp };
+export {
+  type CallbackBatch,
+  type CallbackEvent,
+  callbackEventSchema,
+  callbackKey,
+  webhookBatches,
+} from "./webhook.js";
+export { FakeWhatsapp, fakeWebhook, MetaWhatsapp };
 
 export function whatsappDriverName(env = process.env) {
   const name = z

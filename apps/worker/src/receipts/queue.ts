@@ -32,13 +32,13 @@ export async function restoreSweep(queue: Queue, scan: () => Promise<void>) {
 }
 
 type Scan = (at: Date) => Promise<void>;
-export async function scanOutbox(receipts: Scan, reports: Scan) {
+export async function scanOutbox(...scans: Scan[]) {
   const at = now();
-  const results = await Promise.allSettled([receipts(at), reports(at)]);
+  const results = await Promise.allSettled(scans.map((scan) => scan(at)));
   if (results.some((result) => result.status === "rejected")) throw Error("Outbox scan failed");
 }
 
-export async function startReceipts(reports: Scan) {
+export async function startReceipts(...others: Scan[]) {
   const connection = { url: z.url().parse(process.env.REDIS_URL), connectTimeout: 2000 };
   let started = false;
   const queue = new Queue("receipts", {
@@ -58,7 +58,7 @@ export async function startReceipts(reports: Scan) {
     await queue.close();
     throw error;
   }
-  const scan = () => scanOutbox((at) => sweepReceipts(queue, at), reports);
+  const scan = () => scanOutbox((at) => sweepReceipts(queue, at), ...others);
   const worker = new Worker<unknown>(
     "receipts",
     async (job) => {

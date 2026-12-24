@@ -4,27 +4,36 @@ import { startHeartbeat } from "./heartbeat.js";
 import { startReceipts } from "./receipts/queue.js";
 import { startReports } from "./reports/queue.js";
 import { startSchedule } from "./schedule.js";
+import { startWhatsapp } from "./whatsapp/queue.js";
+
+type Stop = () => Promise<unknown>;
 
 async function main() {
-  const { queue, worker } = await startHeartbeat();
-  const closeSchedule = await startSchedule().catch(async (error) => {
-    await worker.close();
-    await queue.close();
-    throw error;
-  });
-
-  const reports = await startReports().catch(async (error) => {
-    await Promise.all([worker.close(), queue.close(), closeSchedule()]);
-    await disconnectDatabase();
-    throw error;
-  });
-  const closeReceipts = await startReceipts(reports.sweep).catch(async (error) => {
-    await reports.close();
+  const consumers: Stop[] = [];
+  const swept: Stop[] = [];
+  async function close() {
+    await Promise.all(consumers.map((stop) => stop()));
+    // The outbox scan in the receipt consumer uses these queues until it stops.
+    await Promise.all(swept.map((stop) => stop()));
     await closePdfBrowser();
-    await Promise.all([worker.close(), queue.close(), closeSchedule()]);
     await disconnectDatabase();
+  }
+  try {
+    const { queue, worker } = await startHeartbeat();
+    consumers.push(async () => {
+      await worker.close();
+      await queue.close();
+    });
+    consumers.push(await startSchedule());
+    const reports = await startReports();
+    swept.push(reports.close);
+    const whatsapp = await startWhatsapp();
+    swept.push(whatsapp.close);
+    consumers.push(await startReceipts(reports.sweep, whatsapp.sweep));
+  } catch (error) {
+    await close();
     throw error;
-  });
+  }
 
   async function shutdown() {
     // Redis can disappear while BullMQ is acknowledging the last job.
@@ -33,10 +42,7 @@ async function main() {
       process.exit(1);
     }, 10_000).unref();
     try {
-      await Promise.all([worker.close(), queue.close(), closeSchedule(), closeReceipts()]);
-      await reports.close();
-      await closePdfBrowser();
-      await disconnectDatabase();
+      await close();
       clearTimeout(deadline);
     } catch {
       console.error("Could not close the heartbeat worker");

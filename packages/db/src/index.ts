@@ -20,7 +20,9 @@ export type {
   Enrollment,
   EnrollmentLesson,
   Message,
+  MessageStatus,
   Payment,
+  Prisma,
   ReceiptCounter,
   ReceiptFile,
   ReportExport,
@@ -38,4 +40,4 @@ export { takeReceiptNumber } from "./receipt-counter.js";
 export { type GenerationResult, generateSessions, reconcileCalendar } from "./schedule.js";
 export { changeSession, rescheduleSlots, trimBookings, updateClass } from "./session-changes.js";
 export { studentList } from "./student-list.js";
-export { findSchoolForWhatsapp } from "./whatsapp.js";
+export { findSchoolForWhatsapp, retryIdentityConflicts, skipDeliveries } from "./whatsapp.js";

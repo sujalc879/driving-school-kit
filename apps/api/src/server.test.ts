@@ -35,3 +35,21 @@ it("enforces the configured minimum before login and keeps health public", async
     await app.close();
   }
 });
+
+it("does not let another route borrow the webhook exemption", async () => {
+  const app = buildApp();
+  app.post("/v1/owner/borrowed", { config: { signedWebhook: true } }, async () => ({ ok: true }));
+  try {
+    const send = (headers?: Record<string, string>) =>
+      app.inject({ method: "POST", url: "/v1/owner/borrowed", headers });
+    expect((await send()).statusCode).toBe(426);
+    expect((await send({ "x-app-version": "0.2.0" })).statusCode).toBe(403);
+    // Without a configured secret or token, every callback is refused.
+    const url = "/v1/webhooks/whatsapp";
+    expect((await app.inject({ method: "POST", url, payload: {} })).statusCode).toBe(401);
+    const query = "hub.mode=subscribe&hub.verify_token=&hub.challenge=1";
+    expect((await app.inject({ url: `${url}?${query}` })).statusCode).toBe(403);
+  } finally {
+    await app.close();
+  }
+});

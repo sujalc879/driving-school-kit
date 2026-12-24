@@ -34,3 +34,14 @@ export function whatsappDestination(job: WaJob) {
 }
 
 export const studentMessageTypes = ["m7_payment", "m7_admission", "m7_tick"] as const;
+
+// Compare the whole text. Ignore case, spaces and invisible formatting characters.
+const optOutWords = ["stop", "unsubscribe", "बंद"];
+export function isOptOut(text: string) {
+  return optOutWords.includes(
+    text
+      .normalize("NFC")
+      .replace(/[\s\p{Cf}]+/gu, "")
+      .toLowerCase(),
+  );
+}

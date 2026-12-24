@@ -17,7 +17,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 00:22 IST) Owner approved all seven local steps including ADR-009 and the owner test. Rechecked test targets and service health.
 - [x] (2026-12-25 01:01 IST) Step 1. Defined contracts, consent checks, five templates and both drivers. Merged to `main` in pull request 9 with a failing typecheck. Repaired the encryption binding test in `packages/integrations/src/whatsapp/whatsapp.test.ts`. `pnpm verify` passed 303 tests: 27 shared, 20 integrations, 49 app, 76 DB, 80 API and 51 worker.
 - [x] (2026-12-25 01:15 IST) Step 2. Added migration `20261224193910_m7_whatsapp`, `packages/db/src/whatsapp.ts`, database tests and factories. Rehearsed the upgrade from a seeded M6 database and a clean install on disposable pairs. Accepted ADR-009, added ADR-029 and updated Architecture. `pnpm verify` passed 312 tests.
-- [ ] (2026-12-24 23:52 IST) Step 3. Implement signed webhook intake and inbound processing.
+- [x] (2026-12-25 01:32 IST) Step 3. Added the signed callback route in `apps/api/src/webhooks/whatsapp.ts`, the narrow guard exemption in `apps/api/src/plugins/signed-webhook.ts`, payload parsing and signatures in `packages/integrations/src/whatsapp/{webhook,signature}.ts`, and the inbound consumer, identity, status and recovery code in `apps/worker/src/whatsapp/`. The first test failed with 404 before the route existed and passes with 401 now. 338 tests pass.
 - [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
 - [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
 - [ ] (2026-12-24 23:52 IST) Step 6. Add owner history, resend, Settings, Home and payment status on web and native.
@@ -40,6 +40,8 @@ Prisma generated an unrelated rewrite of the `schools.working_days` default. It 
 
 Meta's documentation site is not reachable from the cloud container. Public search results of its reference pages name `contacts[].user_id`, `messages[].from_user_id`, `statuses[].recipient_user_id`, `system.user_id` and `system.previous_user_id`, and say that phone fields can be missing. No complete official example was read. Treat these shapes as unverified until live acceptance. The parser accepts every identifier as optional.
 
+Running API tests against a database that another suite had not just emptied exposed a fixed phone number ID in a new test. The API suite shares its database between files, so its fixtures now use random identifiers.
+
 ## Decision Log
 
 **2026-12-24 · Proposed for approval.** Follow Architecture “WhatsApp design” and ADR-009. Our company is the Tech Provider, the software provider that connects customers through Meta. Each school owns its WhatsApp Business Account (WABA), number, templates, token and direct Meta billing. Offer Embedded Signup v4, Meta's hosted connection process. Default to coexistence, which keeps the school's existing WhatsApp Business app available for replies. Also support an unused number. No company-wide sender, new inbox or admin send controls. Reserve the operator's SIM until its intended use is clear. Use only synthetic identifiers in development.
@@ -59,6 +61,12 @@ Meta's documentation site is not reachable from the cloud container. Public sear
 **2026-12-25 · The generation follows the assignment.** A signup that verifies the WABA and number already in use renews the token and keeps the existing `generation_id`. Late delivery reports still match and the owner test stays valid. Any other assignment uses its own signup attempt as the generation.
 
 **2026-12-25 · The database enforces the boundaries.** Check constraints require proof before `connected`, keep synthetic and live identifiers apart, erase secrets with their stage and define the exact shape of rows that can be sent. A partial unique index links one WhatsApp identity to one current student. `whatsapp_attempts.session_id` is not a foreign key, because sessions may be pruned while an attempt must remain as the generation.
+
+**2026-12-25 · Store our own form of an event, not Meta's payload.** The API parses the verified body once and seals only the identifiers, time, text, status and error code that processing needs. Names, media, prices and unknown fields are dropped. The worker never reads Meta's JSON.
+
+**2026-12-25 · An unassigned STOP still counts.** A person who hides their number can send STOP before we know which student they are. Keep the text unassigned. When a later event links that ID to a student, apply the STOP from the time it was sent, unless the student gave consent afterwards.
+
+**2026-12-25 · A conflict settles itself after a correction.** An event that points to two people stays failed with its payload. Changing the student's phone or a confirmed ID change returns such events to the queue.
 
 ## Outcomes & Retrospective
 
@@ -359,7 +367,8 @@ interface WhatsappDriver {
 
 skipReason(student: Consent, admission: Date, connected: boolean, writable: boolean): string | null
 findSchoolForWhatsapp(phoneNumberId: string): Promise<UUID | null>
-verifyWhatsappSignature(body: Buffer, header: string | undefined, secret: string): boolean
+verifyWhatsappSignature(body: Uint8Array, header: string | string[] | undefined, secret: string | undefined): boolean
+webhookBatches(input: unknown): { wabaId: string; phoneNumberId: string; events: CallbackEvent[] }[]
 startSignup(tx: Tx, input: RequestId, session: SessionIdentity, at: Date): Promise<SignupAttempt>
 connectWhatsapp(tx: Tx, input: Connect, session: SessionIdentity, at: Date): Promise<Accepted>
 requestOwnerTest(tx: Tx, input: RequestId, who: Actor): Promise<Challenge>
@@ -367,7 +376,7 @@ whatsappState(tx: Tx, who: Actor): Promise<WhatsappState>
 messageHistory(tx: Tx, studentId: UUID, query: { cursor?: UUID; limit: number }): Promise<MessagePage>
 resendMessage(tx: Tx, id: UUID, input: RequestId, who: Actor): Promise<Accepted>
 enqueueWhatsapp(tx: Tx, job: WaJob, sendAfter?: Date): void
-processWhatsapp(job: WaJob, driver: WhatsappDriver, finalAttempt: boolean): Promise<void>
+processWhatsapp(job: WaJob, driver: WhatsappDriver, finalAttempt: boolean): Promise<WaJob[]> // jobs to add after commit
 sweepWhatsapp(queue: Pick<Queue, "getJob" | "add">, at: Date): Promise<void>
 useWhatsapp(): UseQueryResult<WhatsappState>
 useMessageHistory(studentId: UUID): UseInfiniteQueryResult<InfiniteData<MessagePage>>

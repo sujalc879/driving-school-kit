@@ -123,7 +123,8 @@
         "NODE_ENV",
         "WHATSAPP_DRIVER",
         "PUSH_DRIVER",
-        "STORAGE_DRIVER"
+        "STORAGE_DRIVER",
+        "DATA_ENCRYPTION_KEY"
       ],
       "dependsOn": ["@ds/api#test"]
     }

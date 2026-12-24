@@ -10,6 +10,7 @@ import {
   scoped,
 } from "../modules/auth/session.js";
 import { type AuthState, authState } from "../modules/auth/state.js";
+import { isSignedWebhook } from "./signed-webhook.js";
 
 declare module "fastify" {
   interface FastifyContextConfig {
@@ -53,7 +54,7 @@ export function installAuth(app: FastifyInstance) {
   });
   app.addHook("onRequest", async (req, reply) => {
     const path = req.routeOptions.url;
-    if (req.method === "OPTIONS" || !path?.startsWith("/v1/")) return;
+    if (req.method === "OPTIONS" || !path?.startsWith("/v1/") || isSignedWebhook(req)) return;
     const config = req.routeOptions.config;
     if (config.authFlow) {
       reply.header("Cache-Control", "no-store");
