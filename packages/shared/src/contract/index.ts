@@ -14,3 +14,4 @@ export * from "./settings.ts";
 export * from "./students.ts";
 export * from "./trainer.ts";
 export * from "./trainers.ts";
+export * from "./whatsapp.ts";

@@ -1,0 +1,368 @@
+# M7: Connect each school to WhatsApp and track delivery
+
+This ExecPlan is a living document maintained per docs/PLANS.md.
+
+## Purpose / Big Picture
+
+An owner opens **Settings → WhatsApp** on the web or in the shared Expo app, connects the school's own number and sees what remains before sending can start. A trainer ticks a lesson. The student receives a progress update only after the 60-second Undo window. An owner can see delivery, understand why an update was skipped, retry an eligible failure and still download a receipt if messaging is unavailable. A student's STOP applies at that school, including to queued work.
+
+Demonstrate this first with two synthetic schools, a simulated connection and signed local callbacks. Nothing goes to a recipient. A separate, authorized Meta test is needed to prove actual delivery. The platform administrator signs in on the web with email, password and an authenticator. No platform sender, SIM registration or change to admin authentication is necessary.
+
+## Progress
+
+- [x] (2026-12-24 23:45 IST) Confirmed the clean existing `m7-whatsapp` checkout at `75779e9`. Read root and package instructions, repository checklists, architecture, decisions, build guide, research notes, Android instructions, plan rules and the M6 plan.
+- [x] (2026-12-24 23:47 IST) Traced admissions, lesson ticks and undo, payments, PDF publication, outbox recovery, consent, session guards, storage and owner screens. Verified all three local test database targets and the Redis target. Started Docker Desktop and the two existing services. Baseline `pnpm verify` passed.
+- [x] (2026-12-24 23:52 IST) Drafted the only changed file, `docs/plans/M7-whatsapp.md`. Opened a separate setup conversation for the owner. No live setup.
+- [x] (2026-12-24 23:52 IST) Checked the 12 sections in order, eight shell examples for syntax, sample response and whitespace. Repeated `pnpm verify` with only the plan added. All 290 existing tests passed.
+- [x] (2026-12-25 00:22 IST) Owner approved all seven local steps including ADR-009 and the owner test. Rechecked test targets and service health.
+- [ ] (2026-12-24 23:52 IST) Step 1. Define contracts, consent checks, five templates and both drivers.
+- [ ] (2026-12-24 23:52 IST) Step 2. Rehearse the database upgrade, callback routing and recovery records.
+- [ ] (2026-12-24 23:52 IST) Step 3. Implement signed webhook intake and inbound processing.
+- [ ] (2026-12-24 23:52 IST) Step 4. Implement connection, owner test, status checks and recovery.
+- [ ] (2026-12-24 23:52 IST) Step 5. Wire admissions, receipts and lessons to delivery, retries and owner alerts.
+- [ ] (2026-12-24 23:52 IST) Step 6. Add owner history, resend, Settings, Home and payment status on web and native.
+- [ ] (2026-12-24 23:52 IST) Step 7. Run separate web and DrivingSchoolTest walkthroughs, review changes and record evidence.
+- [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
+
+## Surprises & Discoveries
+
+`docs/DECISIONS.md` still marks ADR-009 Proposed. The Architecture section “Phase 1 scope and open decisions” asks for confirmation. The business model affects who controls the number and pays the bill.
+
+Flow H asks for a test before the account is connected. Rule 7 blocks all student templates before connection. `packages/shared/src/contract/schools.ts` accepts email-only owners, and `packages/db/seed/demo.ts` creates them. A test cannot assume a login phone exists or that it differs from the school sender.
+
+The M4 and M5 message writers already populate the five business events. A queued historical record means delivery was disabled. `apps/api/src/modules/owner/payments/queries.ts` recognizes only `m5_payment`, and the strict payment contract accepts only queued, skipped or null. `apps/worker/src/receipts/jobs.ts` currently finishes at file publication. Scanning every queued row would deliver old messages.
+
+`apps/api/src/plugins/{auth,app-version}.ts` protect /v1 routes by default. Meta has neither an application session nor an app version. `packages/db/prisma/schema.prisma` has a unique phone number ID, a non-unique student WhatsApp identity index and no durable callback record. Both server development tasks in `turbo.json` lack Meta settings. `apps/app/package.json` uses Expo 58 and lacks `expo-web-browser`.
+
+## Decision Log
+
+**2026-12-24 · Proposed for approval.** Follow Architecture “WhatsApp design” and ADR-009. Our company is the Tech Provider, the software provider that connects customers through Meta. Each school owns its WhatsApp Business Account (WABA), number, templates, token and direct Meta billing. Offer Embedded Signup v4, Meta's hosted connection process. Default to coexistence, which keeps the school's existing WhatsApp Business app available for replies. Also support an unused number. No company-wide sender, new inbox or admin send controls. Reserve the operator's SIM until its intended use is clear. Use only synthetic identifiers in development.
+
+**2026-12-24 · Proposed for approval.** For the checklist, an authenticated owner requests a short-lived challenge. The owner sends that phrase from a separate WhatsApp account they control to the school. Only a signed inbound match authorizes a single fixed, non-template confirmation to that conversation. Mark the test passed on a matching delivered or read callback. No arbitrary destination, student content, sixth template or relaxation of the four consent and connection conditions. Require the owner's explicit action in live mode. Simulate both ends locally. If this flow or reliable billing evidence is unavailable with the selected Meta account, surface the pending requirement and resolve it before live activation. Never infer success from opening a link.
+
+**2026-12-24 · Proposed for approval.** Use a narrowly scoped database lookup modelled on ADR-020 to resolve a verified provider phone ID. Keep all callback data within its school. Keep M5 payment responses compatible by obtaining live delivery states from a separate owner query. Block automatic repetition when a send may have reached Meta but the result was lost. A request timeout alone cannot prove a message was rejected.
+
+**2026-12-24 · Work boundary.** Approval of the implementation covers code, offline tests, disposable migrations and local walkthroughs. Do not register a number, change accounts, expose a tunnel, use real recipients, send real pushes or messages, make payments, submit templates or App Review, or publish Git changes as part of those checks. Keep the personal device and USB forwards untouched.
+
+## Outcomes & Retrospective
+
+Planning and the unchanged baseline are complete. Implementation, migration rehearsal, client checks and provider acceptance remain open. Record the result of each step here, including differences between fake, simulated HTTP and live evidence.
+
+## Context and Orientation
+
+Read `AGENTS.md`, `apps/{api,worker,app}/AGENTS.md`, `packages/db/AGENTS.md`, `.agents/skills/{add-api-endpoint,add-tenant-table,verify-change}/SKILL.md`, `docs/{ARCHITECTURE,DECISIONS,BUILD_GUIDE,RESEARCH_NOTES,PLANS,ANDROID}.md` and `docs/plans/M6-fee-collection-reports.md`. The M7 scope is in the build guide. Architecture Flows H and I cover signup, health, signed callbacks, delivery and opt-out. Flows A–C and E–G cover events and cancellations. Flow J blocks sends immediately on expiry or suspension. Real push and cross-school admin dashboards belong to M8.
+
+PostgreSQL row-level security (RLS) hides rows outside the school selected inside a transaction. Use the authenticated session and `req.withSchool` for owners, `withSchool` in jobs and only the supplied transaction client. A scheduler may page school IDs with `withPlatform` via `apps/worker/src/paging.ts`. No request may choose a school ID. Read-only plans still receive opt-outs and status updates. Audit all account and student mutations in their transaction, including automated changes. Exclude credentials and raw provider data from audit.
+
+An outbox is a durable row saved with a business change. `apps/api/src/plugins/{school-context,after-commit}.ts` collect jobs in that transaction and publish to BullMQ, the Redis-backed job queue, after commit. `apps/worker/src/{index,paging,receipts/queue,receipts/sweep,reports/sweep}.ts` provide startup, minute recovery, pagination and retained failure handling. Claims are unique attempt IDs that prevent an old worker from overwriting a newer result. Never call external services or render files inside a transaction.
+
+The existing `whatsapp_accounts`, `whatsapp_templates`, `students`, `messages`, `receipt_files`, `push_events` and `audit_log` models already cover much of M7. A business-scoped user ID (BSUID) identifies a person within one WhatsApp business even when their number is hidden. The provider message ID identifies one transmission. The local idempotency key identifies an intended outbound record on repeat execution. Keep these identities distinct. Cite `docs/RESEARCH_NOTES.md` sections 1.1–1.5 and 1.8–1.10 in code where the behavior depends on them. Flag provider discrepancies to the owner.
+
+## Plan of Work
+
+**Step 1. Contract and drivers.** Add strict Zod contracts in `packages/shared/src/contract/whatsapp.ts`, re-export them and add owner permissions and errors in `packages/shared/src/{contract/auth,errors}.ts`. Extract `apps/api/src/modules/messages/gate.ts` into `packages/shared/src/whatsapp.ts` with structural inputs so API and worker agree. Preserve opt-in, no previous opt-out, age at admission in Kolkata and guardian name, phone and consent for minors, connected account, and a writable school. Use `@ds/shared/time` for every clock reading. Reuse Indian phone normalization, integer paise, `formatINR`, `formatDate` and `formatSlot`.
+
+Add `packages/integrations/src/whatsapp/{index,templates,fake,meta,crypto}.ts` and export the package subpath. Encode the five English Utility definitions below in code with explicit parameter order, version, sanitized examples and correct PDF headers. Keep money labels from the existing producers, including a single ₹. Check provider template name, language, category, version and components before reuse. Require approval before switching wording. Generate document examples from synthetic data only. The fake records calls and allows deterministic errors and delivery callbacks without network. The Meta driver uses injected fetch, the configured Graph version, fixed HTTPS hosts, bounded responses, deadlines, safe errors and Zod validation. Test it with a stub transport. Keep app secrets, registration PIN, tokens and codes server-side after handoff. Never echo them or include them in request logs, URLs visible to clients, jobs, query caches or fixtures. Use authenticated AES-256-GCM encryption with a fresh nonce and bind school, purpose and connection attempt to the ciphertext. Keep admin TOTP encryption separate. Validate dev and production configuration in the correct process, default to fake locally and fail closed on missing live configuration. Update `turbo.json` and safe comments in `.env.example`. Leave `.env` untouched.
+
+**Step 2. Persistence and routing.** Start with an M6 disposable seed. Extend `packages/db/prisma/schema.prisma` and `packages/db/src/index.ts` as specified below. Generate one create-only migration, inspect every line and preserve the seven applied migrations. Add state checks, composite references, indexes, grants and forced RLS with both policies on each new table. Expand the push kind check by validating a superset before swapping, as in M6. Reject unrelated default changes and accidental drops of policies, triggers, functions, partial indexes, checks or `no_trainer_overlap`. Do not backfill old messages into delivery.
+
+Implement `packages/db/src/whatsapp.ts` using the internal `withUnscopedUser` for exactly one tagged call to the approved routing function, following `packages/db/src/auth.ts`. Only return a school UUID for the exact verified active mapping. The function runs with its owner's restricted rights (SECURITY DEFINER), fixed search path, qualified names, an exact transaction-local SELECT policy for `app_owner` under forced RLS, restored prior lookup value and execution granted only to `app_user` among runtime roles. No raw client exports or general lookup endpoint. Revalidate the phone ID, WABA and connection under `withSchool` before storing. Extend `packages/db/test/{tables,helpers,rls.test,schema-guard.test,whatsapp.test}.ts`. Rehearse both upgrade and empty deployment. With approval, append ADR-029 recording the resolution of ADR-009, lookup and test boundaries, and update Architecture data model, Flows H/I and security in the same step.
+
+**Step 3. Public callbacks.** In `apps/api/src/{server,plugins/auth,plugins/app-version,webhooks/whatsapp}.ts` isolate the exact GET and POST callback with explicit route config, path and method checks. Disable auto HEAD and leave all other guards intact. GET checks subscribe mode, verification token and challenge. POST checks a single correctly formed signature over the bounded original Buffer using HMAC-SHA256 and constant-time comparison before JSON parsing. Reject invalid signatures with 401 and no writes or jobs. Validate signed envelopes, split entries by verified account and event, preserve only each school's payload and deduplicate in the database. Return 200 after durable storage, without waiting on Redis or processing. Register the inbound consumer and extend the post-commit publisher for this job in this step. Publish IDs after commit with error handling and recovery. Return a retryable error for persistence failure. Ignore unknown accounts without revealing matches. Replay a partially committed mixed batch safely.
+
+Process `whatsapp.inbound` in `apps/worker/src/whatsapp/{inbound,status,identity}.ts`. Match phone and BSUID only within the verified school and business. Normalize Indian numbers. Learn a missing identifier on a unique consistent match, handle `user_changed_user_id` using the prior identity, and never merge students or replace a conflicting identity by guesswork. Keep unmapped inbound text unassigned. Isolate conflicting matches for review and block affected sends until resolved. Store inbound text and system records without adding inbox UI. Distinguish coexistence echoes from student replies. Match whole STOP, UNSUBSCRIBE or बंद after case and whitespace normalization. Under the school write lock, preserve the first opt-out time, audit the change, and skip pending templates for that student. Profile edits cannot lift it. Pending signed opt-outs must block dispatch even if the inbound job is delayed. Handle repeated, early and out-of-order callbacks by provider ID, verified account and attempt. Preserve delivered and read evidence against stale failures. Retain unmatched early statuses for reconciliation. Clear processed callback payloads after applying their effects, retaining dedupe evidence. Keep failed payloads private for recovery.
+
+**Step 4. Connection and health.** Add `apps/api/src/modules/owner/whatsapp/{routes,schema,service}.ts`, `apps/worker/src/whatsapp/{connect,health,probe,queue,sweep}.ts` and wire `apps/api/src/plugins/after-commit.ts` and `apps/worker/src/{index,push,receipts/queue}.ts`. Start a short-lived, one-use signup attempt bound to the current owner, session and school. Validate its completion only from the same web session and allowed origin. Encrypt the code and any required new-number PIN in a durable request. After commit exchange the code on the server, verify token scope, account ownership and phone membership before binding provider IDs, subscribe the app, register only a new number and reconcile the five definitions. Reject conflicting assignments, unverified IDs, expired attempts and stale jobs. Never displace a working connection with unverified input. Fence each operation by attempt, persist completed stages and discard credentials promptly. A lost single-use exchange requires a fresh signup if no token was safely persisted.
+
+Show connection progress, school display name and number, template approval with reasons, Meta billing link and status, and the owner test. Poll while connecting with backoff. Require evidence for all three items and a healthy registered number before marking connected. For the challenge, bind a random single-use value to the account, owner and ten-minute deadline. Rate-limit requests, reject self-sends, ambiguous identities and expired or replayed challenges. A matching signed message creates the fixed confirmation outbox row. Disallow other non-template sends. Simulate this through the same handlers in fake mode. Clear proof on account replacement. Check quality, number, billing, credentials and templates hourly. Record actionable faults as `action_needed`, suppress sends, audit and alert the owner once per problem transition. Do not treat a transient poll error as success. Re-evaluate after correction, retaining proof only for the same verified assignment. Keep data available for M8's admin views.
+
+**Step 5. Delivery.** Adapt `apps/api/src/modules/{ticks/messages,owner/payments/messages,owner/payments/service,owner/admissions/service,owner/students/service}.ts`. Emit one row per new event with its existing deterministic key. Reuse existing transactional producers. Pin the recipient contact, sender generation and template version. Keep the original financial snapshot. Refresh the course completion fee status from valid payments immediately before its first send. Save a skip reason at creation for any gate failure, including `whatsapp_not_connected`. Never revive skipped rows on subsequent connection. Collect welcomes immediately, lesson and course rows with the same 60-second deadline, and paid messages only after publication of a ready original. Publish IDs after commit with a BullMQ delay calculated from `sendAfter`. Preserve prior keys and cancellation logic for historical rows. Undo must also suppress course completion when an earlier tick reopens the course. Void skips unsent receipt attempts. No automatic message for void, absence, cancellation or rescheduling.
+
+In `apps/worker/src/receipts/jobs.ts` have only the winning publication collect a send for an existing eligible paid row. Publish after the ready transaction, independently of rendering error handling. A failed PDF must be visible and cannot become a text-only receipt. In `apps/worker/src/whatsapp/send.ts` use `apps/api/src/modules/owner/payments/download.ts` as the model for checking the derived original key, receipt identity, digest and immutable file version outside the transaction. Sign the exact S3 version for one hour just before dispatch. Use private local bytes or a synthetic attachment with the fake, never a public local URL. Never attach a VOID file, private notes or a report.
+
+Acquire a conditional claim on a queued, eligible M7 row. Under the school lock recheck eligibility immediately before dispatch, after file preparation. Check the gate again on every attempt, including plan cutoff, archive, unchanged contact, current opt-out and guardian consent, account generation, correct approved Utility template, active tick or valid payment, and `sendAfter`. Defer early jobs without sending. If the gate fails, skip with an explicit reason. Record a dispatch marker, commit, call the adapter once, then finalize under a matching claim. Record the provider message ID on acceptance. Make both synchronous errors and signed delivery failures visible. Preserve each provider ID when another attempt is needed. Apply the recovery rules below. Extend `packages/integrations/src/push/fake.ts` and the worker's recipient checks for owner-only alerts, with no fee information in trainer paths.
+
+**Step 6. Owners on web and mobile.** Extend the owner module with history, payment delivery summaries, failure count and idempotent resend. Check live role and plan on mutations, return 404 for missing or foreign IDs and reject foreign cursors. Only allow a deliberate retry of the latest confirmed failed M7 outbound student template. Lock and recheck the original event, receipt readiness, recipient, connection and consent. Preserve prior attempts and audit the new request. No manual recovery of an unknown delivery outcome by blind resend. Keep the strict M5 payment response valid for installed clients. A separate batched query by visible payment IDs gives the latest state without per-row calls. Return no private payloads, codes or signed links.
+
+Before touching Expo APIs, verify the current major in `apps/app/package.json`, read `https://docs.expo.dev/versions/v58.0.0/` for major 58, `https://docs.expo.dev/llms.txt` and the matching Router, WebBrowser and Crypto pages. Add the SDK-compatible browser module using the approved installer. Add `apps/app/app/(owner)/settings/whatsapp.tsx`, link `settings/index.tsx`, and update `home.tsx`, `students/[id].tsx` and `apps/app/src/owner/payment-history.tsx`. Keep logic in `apps/app/src/api/hooks/whatsapp.ts` and `apps/app/src/owner/whatsapp/`. Web loads the Meta SDK only on explicit live action. Verify popup source and exact origin, correlate completion and code to the current attempt in either order, handle cancellation and clean up listeners. Native opens the configured web Settings URL without credentials, asks for a fresh web sign-in if needed and refreshes on return. Show the school before connecting. Restrict browser handoff to HTTPS outside local development. Keep a conspicuous simulation label in fake mode and never load Meta or open external billing links there.
+
+Show connection, failed count and access to affected students on Home. In student history present dated outgoing events, status, readable skip or failure reason, latest resend and opt-out badge. Keep the current receipt controls independent. Use session-scoped query keys, cursor pagination, explicit retry with the same request UUID after a lost response, disabled pending and read-only writes, bounded foreground polling, offline feedback, refocus refresh and cache cleanup on logout. Provide empty, loading and actionable error states. Use India date and time formatting, English text, minimum 16 px body and 48 px targets. No color-only meaning. No messaging history, financial fields or owner controls in trainer responses or screens.
+
+**Step 7. Acceptance and documentation.** Update `README.md`, `docs/ANDROID.md`, `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` and this plan with actual outcomes. Document live prerequisites, unverified provider details and remaining M8 work. Run both walkthroughs separately. Review tracked and new files against every root Code Review Rule. Verify lockfile, migrations, audit coverage, trainer responses, secret handling and replay safety. Leave uncommitted on the existing branch.
+
+## Concrete Steps
+
+Run from `/Users/sujal/coding/project/driving-school-kit`. Use a fresh shell for each disposable run. Stop on error. Confirm the existing branch, Node v26.14.0, pnpm 9.15.9, healthy Postgres and Redis and the test target line below. Keep credentials out of output.
+
+```sh
+git status -sb
+docker compose ps
+export PATH="$HOME/.npm/_npx/b9377cdc96dc80f0/node_modules/.bin:$PATH"
+export WHATSAPP_DRIVER=fake PUSH_DRIVER=fake STORAGE_DRIVER=local
+node -v
+pnpm -v
+node --env-file=.env --input-type=module - <<'JS'
+const roles = {TEST_DATABASE_URL:"app_user",TEST_DATABASE_ADMIN_URL:"app_admin",TEST_DATABASE_MIGRATE_URL:"app_owner"}
+for (const key of [...Object.keys(roles), "REDIS_URL"]) {
+  const u = new URL(process.env[key])
+  if (!["localhost","127.0.0.1","[::1]"].includes(u.hostname) || u.search || u.hash ||
+      (key === "REDIS_URL" ? u.protocol !== "redis:" || u.port !== "63799" || !["","/"].includes(u.pathname) :
+       u.protocol !== "postgres:" || u.port !== "54329" || u.pathname !== "/driving_school_test" || u.username !== roles[key])) throw Error(key)
+}
+console.log("Local test targets verified")
+JS
+pnpm verify
+```
+
+After approval execute the following groups in step order. Run database-dependent suites sequentially. Expect the focused cases below to pass after implementation and all six workspaces to pass `pnpm verify` at each step. Record IST timestamps, changed paths, results and any decisions or surprises after every step. Append a dated explanation at the bottom for any change of direction.
+
+```sh
+# Step 1
+pnpm --filter @ds/shared test
+pnpm --filter @ds/integrations test
+pnpm verify
+```
+
+For Step 2 create a fresh pair before changing the schema. Reuse these setup instructions with new instances and private directories for clean migration, web and Android independently. Never adopt an existing container. Repeat the two readiness probes after initialization until they report `1` and `PONG`. The helper checks both returned IDs and loopback mappings, points the child process at disposable development and shadow databases, and enforces fake WhatsApp and push plus local storage.
+
+```sh
+umask 077
+m7_private=$(mktemp -d)
+m4_files="$m7_private/storage"
+mkdir -m 700 "$m4_files"
+m4_pg=$(docker run --rm -d -p 127.0.0.1:54339:5432 --tmpfs /var/lib/postgresql/data \
+  -v "$PWD/docker/postgres/init:/docker-entrypoint-initdb.d:ro" \
+  -e POSTGRES_PASSWORD="$(openssl rand -hex 32)" postgres:17-alpine)
+m4_redis=$(docker run --rm -d -p 127.0.0.1:63809:6379 redis:7-alpine)
+docker exec "$m4_pg" psql -U postgres -d driving_school -Atc 'SELECT 1'
+docker exec "$m4_redis" redis-cli ping
+source scripts/m4-disposable.sh
+m4_disposable db:migrate
+m4_disposable db:seed > "$m7_private/demo"
+m4_disposable --filter @ds/db exec tsx seed/m5.ts inspect-demo
+```
+
+Expect two schools each with three payments, one void, four snapshots and counters 1/2. Preserve this pair through the M6 upgrade. Use the following only on the first pair, after editing the schema. Read, extend and re-read the new migration before applying. Verify the same financial inspection after migration and reseed. Then stop this pair and repeat the setup from scratch, expecting eight migrations on an empty database. Never reset the development database on 54329. Use a clean deploy and seed on a new empty instance as proof of a clean install.
+
+```sh
+m4_disposable db:migration:new -- --name m7_whatsapp
+cat packages/db/prisma/migrations/*_m7_whatsapp/migration.sql
+# Review and add the hand-written SQL, then review the full result again
+cat packages/db/prisma/migrations/*_m7_whatsapp/migration.sql
+pnpm db:generate
+m4_disposable db:migrate
+m4_disposable --filter @ds/db exec tsx seed/m5.ts inspect-demo
+m4_disposable db:seed > "$m7_private/reseed"
+m4_disposable --filter @ds/db exec tsx seed/m5.ts inspect-demo
+# Recheck the local test targets above before the test deployment
+pnpm db:migrate -- --test
+pnpm --filter @ds/db test test/rls.test.ts test/schema-guard.test.ts test/whatsapp.test.ts
+pnpm verify
+```
+
+```sh
+# Step 3, first run the callback test before registering the routes
+pnpm --filter @ds/api test src/webhooks/whatsapp.test.ts
+pnpm --filter @ds/worker test src/whatsapp
+pnpm verify
+# Step 4
+pnpm --filter @ds/api test src/modules/owner/whatsapp src/modules/owner/guards.test.ts
+pnpm --filter @ds/worker test src/whatsapp src/heartbeat.test.ts
+pnpm verify
+# Step 5
+pnpm --filter @ds/api test src/modules/ticks src/modules/owner
+pnpm --filter @ds/worker test
+pnpm --filter @ds/integrations test
+pnpm verify
+# Step 6, after reading the matching Expo documentation
+(cd apps/app && npx expo install expo-web-browser)
+pnpm --filter @ds/api test src/modules/owner
+pnpm --filter @ds/app test
+pnpm build
+pnpm verify
+# Step 7, following both walkthroughs
+pnpm install --frozen-lockfile
+pnpm build
+pnpm verify
+git diff --check
+git status -sb
+```
+
+Expect six builds including a web export. Check new files separately since ordinary diffs omit them. Do not commit, push, create a pull request or merge.
+
+## Validation and Acceptance
+
+Begin Step 3 with `rejects a bad signature before parsing or storage` in `apps/api/src/webhooks/whatsapp.test.ts`. Before route registration, inject a JSON POST with a wrong signature to `/v1/webhooks/whatsapp` and no app headers. Expect the test for 401 to fail against the missing route. After registration the identical request must return 401 with zero changes to either school's callback, message and audit counts and zero published jobs. Use `buildApp().inject()`, synthetic keys, actual PostgreSQL in `driving_school_test` as `app_user`, injected clocks and fake providers. Mock only external boundaries. Add the following named tests in the matching package suites.
+
+| Test | Observable result |
+| --- | --- |
+| `keeps five Utility templates and checks every gate` | Assert ordered body components, exactly two document headers, version and language, Indian amounts and dates. Cover all consent combinations, missing guardian details, 18th birthday at admission, opt-out precedence, expiry at Kolkata midnight, suspended, disconnected, connecting and action needed. Receipt rendering survives every skip. |
+| `isolates callbacks and protects owner routes` | With no school, zero visible tenant rows. Two schools cannot read or alter each other's rows or insert foreign keys. Verify exact policies, lookup privileges, restored settings and unknown phone IDs. For every owner route test successful access, missing session 401, trainer/admin 403, outdated app 426, invalid or injected school field 400, foreign IDs and cursors 404 and applicable conflicts. Keep reads available while read-only. Verify all trainer projections remain fee-free. |
+| `verifies the original bytes and durably accepts mixed batches` | Good challenge echoes plain text. Bad token never echoes. Valid signature accepted, missing, duplicate, malformed, altered whitespace or wrong signature rejected. Reject oversized input. Verify correct per-school split, ignored unknown accounts, storage failure, partial replay, duplicate events, slow Redis and no version/auth bypass elsewhere. |
+| `honors STOP and rotates business identities` | Test STOP, spaced mixed-case UNSUBSCRIBE and बंद, near misses, duplicate events, phone-only and BSUID-only input, changed user ID, conflicting identities and the same contact at two schools. No second opt-out audit, no history leak and no sends during a pending opt-out. A phone edit clears the old identity, preserves opt-out and cannot redirect queued work. |
+| `binds signup and activates only after three checks` | Exercise cancellation, replay, wrong origin/session, tampered ciphertext, wrong WABA, conflicting assignments, expired code, resuming each stage, coexistence versus new number, unavailable billing, unapproved templates, challenge expiry, wrong sender, duplicate match, delivered confirmation and old-generation callbacks. Stub HTTP and inspect sanitized requests including creation of both document templates. No real SDK load or network in tests. |
+| `records one notification on a health transition` | Verify the UTC hourly scheduler, renewals, lost scheduler recovery, number faults, quality changes, template rejection, pause or disable, revoked token, correction and one owner alert per transition. Repeated checks cannot activate an incomplete account. Test fake push source, role and read-only restrictions. |
+| `dispatches only eligible new events after commit` | Race identical admission, payment and tick requests. Verify exact row, job and fake call counts, deferral through 59,999 ms, both last-lesson messages at 60,000 ms, regular, earlier and final undo, no event on absence or reschedule, no publication after rollback. Assert no dispatch, sweep or resend of queued historical markers, including after reconnect. Preserve M5 numbering, overpayment, void and FY tests. |
+| `attaches only the verified original` | Simulate delayed, failed and competing renders, wrong digest, wrong school or version, replaced logo, void before or during preparation, revoked consent, archive, local fake and mocked S3. Check the exact version and 3,600 second signature. Neither void nor report can be attached. Both original and VOID remain downloadable. |
+| `recovers lost jobs without repeating ambiguous sends` | Simulate competing workers, lost Redis, retry delays, retained failures, expired claims before and after dispatch, crash after acceptance, callback before persistence and late read after failure. A stale worker cannot finalize another claim. Preserve provider IDs and monotonic progress. Verify three bounded attempts on confirmed retryable errors, one final alert and a deliberate resend with a new ID. |
+| `shows current history and allows one eligible resend` | Assert cursor stability, account switch, empty, offline and read-only states, latest receipt attempt, double tap, lost response, conflicting replay, hidden skipped/legacy resend, same-school permissions, guarded web popup, native browser return, cleanup after logout and no credential-bearing URLs. |
+
+Call worker handlers directly with fakes. Extend `apps/worker/src/heartbeat.test.ts` for Redis-backed scheduler wiring. Check existing DB constraints and all regression suites. Keep simulated Meta responses distinct from evidence of provider acceptance.
+
+**Walkthrough setup.** On each fresh disposable pair after the above setup, use a moving clock so the Undo deadline elapses. Create a local-only helper `apps/worker/src/whatsapp/demo.ts` for deterministic fake events. Require development mode, fake drivers, local storage, loopback 54339 / 63809 and the precise demo school. Resolve seeded data internally. Use synthetic signing material shared only by this run, post through the real local webhook endpoint and print sanitized status and counts only. No production simulation routes. Keep both demo credentials and logs private.
+
+```sh
+export CLOCK_OVERRIDE=""
+export META_APP_SECRET="$(openssl rand -hex 32)"
+export META_WEBHOOK_VERIFY_TOKEN="$(openssl rand -hex 32)"
+m4_disposable --filter @ds/api dev > "$m7_private/api.log" 2>&1 &
+m4_disposable --filter @ds/worker dev > "$m7_private/worker.log" 2>&1 &
+jobs -l
+curl -fsS http://127.0.0.1:4104/health
+```
+
+Wait for `{"status":"ok"}`. Start `scripts/android-emulator.sh metro 4104 8084` in its own persistent shell. Keep the browser and Android checks separate. Use the private seed output for the initial demo password. Never show credentials, raw signup codes or phone numbers in captures.
+
+**Web.** Open a private session at http://localhost:8084 as `owner1@example.test`. In Deccan, tick an eligible lesson for Diya Demo via owner override before connecting. Expect Skipped with the connection reason. In Settings choose WhatsApp and run simulated signup. Inspect five approved templates, simulated billing and a pending owner test. Start the test and simulate the incoming challenge and confirmation. Use the commands below one at a time at the indicated points, always in the isolated shell.
+
+```sh
+# Simulate completion of the pending owner test
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts confirm
+# After an Aarav Demo lesson reaches Sent, simulate its delivery and read
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts read
+# After a new cash receipt reaches Sent, simulate a definitive delivery failure
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts fail
+# After resend, simulate an inbound STOP from Aarav and check processing
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts stop
+m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts inspect
+```
+
+Expect Connected without releasing Diya's skipped row. For Aarav Demo tick once, undo and verify Skipped. Tick again, wait 60 seconds, refresh and verify one Sent then Read. Record a synthetic ₹100 cash payment, expect a downloadable original PDF, then a failed message after the failure fixture. Tap Resend twice and verify only one new attempt, same receipt number and no new payment. After STOP, refresh the profile, expect Opted out and a skipped next tick. Verify Tara Demo cannot receive a template without guardian consent using a synthetic payment. Sign out, switch to `owner2@example.test` and verify Konkan has neither the connection nor Deccan history. Check a trainer can tick and undo but cannot access Settings, history or money. Use the seeded first Deccan trainer login from `packages/db/seed/demo.ts` (`demoPhone(1, 10)`) and change the temporary password privately.
+
+**DrivingSchoolTest.** Start with a new pair and seed. Follow `docs/ANDROID.md`. Run `scripts/android-emulator.sh run` in a persistent session, verify `scripts/android-emulator.sh status` reports DrivingSchoolTest at emulator-5580, then use `scripts/android-emulator.sh open 4104 8084`. Every Android command goes through that helper. Never enumerate devices, select USB, change another forward, use Expo's Android launcher or access a personal device. As the demo owner verify the browser handoff, safe sign-in and refresh after return. If no compatible browser exists on this emulator, verify the fallback and separately exercise the web step on localhost, recording the missing handoff. Repeat the delivery, resend and opt-out walkthrough with the fresh data. Inspect small-screen labels and touch targets. Sign out. No physical-device testing without fresh explicit authorization for necessary final acceptance.
+
+**Separate live acceptance.** Follow `docs/BUILD_GUIDE.md` M7 when specifically authorized. The company needs its Meta business portfolio, developer app with WhatsApp, test sender, authorized WhatsApp-enabled test recipient, Embedded Signup configuration, webhook configuration and private secrets. Keep the new SIM unused if reserved for a school's fresh number flow. Confirm available permissions, registration mechanics, supported test templates, media examples, billing signal, challenge reply and callback behavior in the authorized test environment. Do not bypass the gate to accommodate test account limits. Only after authorization for the precise recipient and external actions, verify the callback over HTTPS, tick once, observe delivery after about 60 seconds, reply STOP and verify the next tick is skipped. Capture no secrets. Track App Review recording, submission and access verification separately. A local walkthrough cannot establish live delivery.
+
+## Idempotence and Recovery
+
+Use a stable school-scoped request UUID and compare the intent on replay. Return the prior result on an exact repeat and 409 for changed input. No business side effects on replay. Give each provider attempt a distinct local row linked to the first attempt, preserve provider IDs and enforce one successor per attempt. Reconcile signed statuses for the specific attempt. Delivered or read evidence suppresses later unsent retries for the same logical event. A later failure cannot downgrade a read receipt. Never forward old queued messages to a new number, student identity, school, template or sender. Keep any former business identity from matching a different WABA.
+
+Use stable IDs in BullMQ without colons. Perform recovery on startup and every minute. Run each scan independently, restore missing schedulers after Redis loss, and re-enqueue missing eligible work older than two minutes. Leave delayed or live claims alone. Before handling a retained failure compare job name, school, record ID, state and claim. Use three attempts with exponential backoff starting at 30 seconds for retryable work per `apps/worker/AGENTS.md`, sharing one budget across provider and queue retries. Do not multiply retry loops. Retain exhausted jobs for review, mark only the matching attempt failed and record one audit plus owner-only fake push. A nonretryable provider rejection may fail immediately. A crash before dispatch permits claim reclamation. A timeout or lost acknowledgement after possible dispatch is uncertain. Flag for reconciliation against verified callbacks, suppress blind automatic retries and surface to the owner. No claim of exactly-once network delivery. Recheck STOP, void and other changes immediately before issuing a request. A message already submitted cannot be recalled.
+
+Deploy the additive migration only after review. If rehearsal fails, discard only that run's throwaway pair. Roll back application behavior by pausing new sends and connection attempts, retaining verified callback and STOP processing, preserving queued history and reverting the affected application version. Correct schema problems through a reviewed forward migration. Do not edit applied SQL, delete receipt history, reset normal databases or change volumes. Never switch a pending fake attempt into a live send.
+
+After each walkthrough sign out, run `scripts/android-emulator.sh stop` only for the test emulator, stop Metro and use `jobs -l`, `fg %N` and Ctrl-C for each observed demo job. Verify the mappings again before stopping just the two containers from this run. Remove only the private files created for it once evidence is sanitized.
+
+```sh
+docker port "$m4_pg" 5432/tcp | grep -qx '127.0.0.1:54339' &&
+  docker port "$m4_redis" 6379/tcp | grep -qx '127.0.0.1:63809' &&
+  docker stop "$m4_pg" "$m4_redis"
+unset CLOCK_OVERRIDE META_APP_SECRET META_WEBHOOK_VERIFY_TOKEN
+```
+
+## Artifacts and Notes
+
+At `75779e9` on 24 Dec 2026, all three test URLs were local `driving_school_test` with expected roles. Docker reported Postgres and Redis healthy. Biome checked 286 files, all six typechecks succeeded and all six uncached test tasks passed. The repeat run passed 21 shared, 13 integrations, 49 app, 76 DB, 80 API and 51 worker tests. These are baseline results. Add the first failing and passing assertion, migration evidence, suite totals, walkthrough results and limitations here as implementation proceeds.
+
+Sample proposed disconnected response, without credentials or a recipient.
+
+```json
+{"status":"disconnected","reason":null,"displayName":null,"displayPhone":null,"quality":null,"lastCheckedAt":null,"templates":[],"billing":"unknown","test":"pending","failedCount":0,"readOnly":false,"driver":"fake","webUrl":"http://localhost:8084/settings/whatsapp"}
+```
+
+## Interfaces and Dependencies
+
+Proposed private, no-store application routes under `/v1/owner`, all with `permissions.manageWhatsApp = ["owner"]`, live sessions and `X-App-Version`. Use shared strict Zod schemas, empty query/body where applicable, UUID identifiers, ISO UTC timestamps, 25-row cursor pages with a maximum of 100. The browser completes signup only under the owner web session. The API derives school and owner from that session. No school field in input.
+
+| Method and path | Input and response |
+| --- | --- |
+| GET `/whatsapp` | 200 `whatsappStateSchema` with display, checklist, simulation flag, read-only status and failure count. |
+| POST `/whatsapp/signup` | `requestIdSchema` → 201 `signupAttemptSchema` or 200 replay. Includes only public SDK configuration and attempt state. |
+| POST `/whatsapp/connect` | `connectSchema` → 202 `acceptedSchema` or 200 replay. No secret in response. |
+| POST `/whatsapp/test` | `requestIdSchema` → 201 `challengeSchema` or 200 replay. A short-lived phrase limited to this owner and assignment. |
+| GET `/students/:id/messages` | `ownerIdSchema`, `listSchema` → 200 `messagePageSchema`. Outbound history only. |
+| GET `/whatsapp/failures` | `listSchema` → 200 `messagePageSchema` for unresolved failures. |
+| GET `/whatsapp/receipts` | `receiptStatusQuerySchema`, 1–100 comma-separated unique payment UUIDs → 200 `receiptStatusesSchema`. |
+| POST `/messages/:id/resend` | `ownerIdSchema`, `requestIdSchema` → 202 `acceptedSchema` or 200 replay. |
+
+Public `GET /v1/webhooks/whatsapp` validates `hub.mode`, `hub.verify_token` and `hub.challenge` and returns 200 with the original challenge or 403. Public `POST /v1/webhooks/whatsapp` takes raw JSON and `X-Hub-Signature-256`. Return 200 for accepted or already processed events, 401 for missing or invalid signature, 400 for malformed signed data, 413 for excess size and 503 if persistence fails. Use the standard API error envelope. Reuse `INVALID_INPUT`, `NOT_FOUND`, `FORBIDDEN`, `REQUEST_CONFLICT`, `SCHOOL_READ_ONLY` and `SERVICE_UNAVAILABLE`. Add `WHATSAPP_SIGNATURE_INVALID` (401), `WHATSAPP_SIGNUP_EXPIRED` (409) and `MESSAGE_NOT_RESENDABLE` (409) in `packages/shared/src/errors.ts`.
+
+| Logical template | Ordered body parameters | Header |
+| --- | --- | --- |
+| `admission_receipt` | student, amount, mode, course, receipt_no, balance, slot_time, start_date, trainer | original PDF |
+| `admission_welcome` | student, course, slot_time, start_date, trainer, balance | none |
+| `payment_receipt` | student, amount, mode, receipt_no, paid, fee, balance | original PDF |
+| `lesson_completed` | student, done, total, lesson_title, remaining | none |
+| `course_completed` | student, total, fee_status | none |
+
+Use the wording in Architecture “WhatsApp design”, version 1 and language `en`. Persist version separately. Use a new provider name with a version suffix for future revisions. The shared and server interfaces below specify the main types. Reuse `Tx`, `Actor`, `SessionIdentity`, `Student`, `Queue` and TanStack Query types from their current packages. `UUID` is a validated string.
+
+```ts
+type UUID = string
+type RequestId = { clientRequestId: UUID }
+type Accepted = { id: UUID }
+type SignupAttempt = { attemptId: UUID; state: string; expiresAt: string; appId: string; configId: string; graphVersion: string }
+type Connect = { attemptId: UUID; state: string; code: string; wabaId: string; phoneNumberId: string } &
+  ({ mode: "coexistence" } | { mode: "new"; pin: string })
+type Challenge = { id: UUID; phrase: string; expiresAt: string }
+type TemplateName = "admission_receipt" | "admission_welcome" | "payment_receipt" | "lesson_completed" | "course_completed"
+type Template = { name: TemplateName; language: string; version: number; status: "pending" | "approved" | "rejected" | "paused" | "disabled"; reason: string | null }
+type WhatsappState = {
+  status: "disconnected" | "connecting" | "connected" | "action_needed"
+  reason: string | null; displayName: string | null; displayPhone: string | null
+  quality: string | null; lastCheckedAt: string | null; templates: Template[]
+  billing: "unknown" | "missing" | "confirmed"; test: "pending" | "sent" | "passed" | "failed"
+  failedCount: number; readOnly: boolean; driver: "fake" | "meta"; webUrl: string
+}
+type MessageView = {
+  id: UUID; studentId: UUID; createdAt: string; template: TemplateName
+  status: "queued" | "skipped" | "sent" | "delivered" | "read" | "failed" | "uncertain" | "historical"
+  reason: string | null; paymentId: UUID | null; canResend: boolean
+}
+type MessagePage = { items: MessageView[]; nextCursor: UUID | null }
+type ReceiptStatuses = { items: { paymentId: UUID; message: MessageView | null }[] }
+type Consent = Pick<Student, "dob" | "whatsappOptIn" | "optedOutAt" | "guardianName" | "guardianPhoneE164" | "guardianConsentAt">
+type WaJob = { schoolId: UUID } & ({ attemptId: UUID } | { callbackId: UUID } | { messageId: UUID } | { accountId: UUID })
+type ProviderAccount = { token: string; wabaId: string; phoneNumberId: string }
+type Health = Pick<WhatsappState, "quality" | "templates" | "billing"> & { numberReady: boolean }
+type SendInput = { to: string; correlationId: UUID } & (
+  { kind: "template"; name: TemplateName; version: number; values: string[]; documentUrl?: string } |
+  { kind: "owner_confirmation" })
+interface WhatsappDriver {
+  exchange(code: string): Promise<string>
+  verify(account: ProviderAccount): Promise<{ displayName: string; displayPhone: string; coexistence: boolean }>
+  subscribe(account: ProviderAccount): Promise<void>
+  register(account: ProviderAccount, pin: string): Promise<void>
+  ensureTemplates(account: ProviderAccount): Promise<Template[]>
+  health(account: ProviderAccount): Promise<Health>
+  send(account: ProviderAccount, input: SendInput): Promise<{ waMessageId: string }>
+}
+
+skipReason(student: Consent, admission: Date, connected: boolean, writable: boolean): string | null
+findSchoolForWhatsapp(phoneNumberId: string): Promise<UUID | null>
+verifyWhatsappSignature(body: Buffer, header: string | undefined, secret: string): boolean
+startSignup(tx: Tx, input: RequestId, session: SessionIdentity, at: Date): Promise<SignupAttempt>
+connectWhatsapp(tx: Tx, input: Connect, session: SessionIdentity, at: Date): Promise<Accepted>
+requestOwnerTest(tx: Tx, input: RequestId, who: Actor): Promise<Challenge>
+whatsappState(tx: Tx, who: Actor): Promise<WhatsappState>
+messageHistory(tx: Tx, studentId: UUID, query: { cursor?: UUID; limit: number }): Promise<MessagePage>
+resendMessage(tx: Tx, id: UUID, input: RequestId, who: Actor): Promise<Accepted>
+enqueueWhatsapp(tx: Tx, job: WaJob, sendAfter?: Date): void
+processWhatsapp(job: WaJob, driver: WhatsappDriver, finalAttempt: boolean): Promise<void>
+sweepWhatsapp(queue: Pick<Queue, "getJob" | "add">, at: Date): Promise<void>
+useWhatsapp(): UseQueryResult<WhatsappState>
+useMessageHistory(studentId: UUID): UseInfiniteQueryResult<InfiniteData<MessagePage>>
+useResendMessage(): UseMutationResult<Accepted, Error, RequestId & { id: UUID }>
+```
+
+Define `Consent` structurally in shared code without importing the database package. Validate the four job variants separately on queue `whatsapp`. `whatsapp.connect` uses `attemptId`, `whatsapp.inbound` uses `callbackId`, `whatsapp.send` uses `messageId` and `whatsapp.health` uses `accountId`, all with `schoolId`. Keep delay and retry metadata in job options. Run the global health scheduler at `0 * * * *` UTC (30 minutes past the hour IST), page schools and enqueue only scoped IDs. Use the existing minute `outbox.sweep` scheduler.
+
+**Proposed database changes.** Two new tenant tables bring the inventory to 23 including `schools`. Both have `id uuid` primary key, required `school_id uuid` referencing schools, `created_at timestamptz(6)`, unique `(school_id,id)`, indexed composite foreign keys, tenant policy using transaction-local `app.school_id` for reads and writes, platform policy and explicit grants per `packages/db/AGENTS.md`. Use Prisma camelCase names mapped to SQL snake_case. All timestamps use UTC `timestamptz(6)`.
+
+`WhatsappAttempt` maps to `whatsapp_attempts`. Add `owner_id uuid`, `client_request_id uuid`, `kind text` (signup or test), `session_id uuid`, `generation_id uuid` (for tests), `state_hash text`, `expires_at`, `stage text`, `input_digest text`, `input_enc text`, `claim_id uuid`, `claimed_at`, `completed_at` and `error_code text`. Use a school/owner FK, unique school/request ID and indexes on stage/creation and expiry. Bind the initiating session and validate its identity before code acceptance. Keep only encrypted transient values needed for replay and erase them after use or expiry. Use keyed digests for secret-bearing input. Do not retain plaintext challenges in incoming records.
+
+`WhatsappCallback` maps to `whatsapp_callbacks`. Add `account_id uuid`, `generation_id uuid`, `event_key text`, `kind text`, `payload_enc text`, `status text` (pending, processed or failed), `claim_id uuid`, `claimed_at`, `processed_at` and `error_code text`. Composite account FK, unique school/generation/event key and index on school/status/creation. Include event kind and status in dedupe keys so delivered and read on one message both apply. Add `public.whatsapp_find_school(text) RETURNS uuid` as described in Step 2. Ensure account and message changes made by this lookup are impossible.
+
+Extend `whatsapp_accounts` with `generation_id uuid`, `driver text`, `billing_status text`, `test_passed_at` and `health_due_at`. Use the verified signup attempt as the generation. Bind test attempts to this generation. Store the verified business ID alongside the student identity as `students.wa_waba_id text`. Preserve old opt-outs across reconnect. Extend `messages` with nullable `generation_id uuid`, `recipient_digest text`, `template_version integer`, `attempt_no integer`, `retry_of_id uuid`, `client_request_id uuid`, `claim_id uuid`, `claimed_at`, `dispatch_started_at` and `uncertain_at`. Enforce composite references for generation and previous message, unique school/request and school/predecessor pairs, paired claim columns and indexes for recovery. Use only `m7_tick`, `m7_payment` and `m7_admission` for dispatchable student rows, plus a separate tightly checked `m7_owner_test` for the fixed reply. Leave older columns, statuses and historical keys intact. Extend `push_events_kind_check` with `message_failed` and `whatsapp_action_needed`.
+
+**Dependencies and configuration.** Only proposed new production package is SDK-matched `expo-web-browser`, already approved. Use the Meta browser SDK only on the live web page. Reuse Node fetch and crypto, Zod, BullMQ, existing storage, Playwright, Expo Crypto and TanStack Query. Use existing `WHATSAPP_DRIVER`, `META_APP_ID`, `META_APP_SECRET`, `META_ES_CONFIG_ID`, `META_GRAPH_VERSION`, `META_WEBHOOK_VERIFY_TOKEN`, `DATA_ENCRYPTION_KEY`, `APP_URL`, `PUSH_DRIVER` and `STORAGE_DRIVER`. Forward only required server variables to each process. Supply the native handoff URL via `whatsappStateSchema.webUrl`, derived server-side from the validated `APP_URL` and the fixed `/settings/whatsapp` path, never a credential. If a new setting is necessary, document its exact name and safe placeholder in `.env.example` and this plan before use. No live secret is required for offline tests.

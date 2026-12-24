@@ -1,7 +1,6 @@
 import type { Enrollment, Payment, Tx } from "@ds/db";
-import { dateOnly, formatDate, formatINR, formatSlot } from "@ds/shared";
+import { dateOnly, formatDate, formatINR, formatSlot, skipReason } from "@ds/shared";
 import { isSchoolReadOnly } from "@ds/shared/schools";
-import { skipReason } from "../../messages/gate.js";
 
 export async function paymentMessage(
   tx: Tx,

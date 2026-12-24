@@ -1,7 +1,6 @@
 import type { Enrollment, Tx } from "@ds/db";
-import { formatINR } from "@ds/shared";
+import { formatINR, skipReason } from "@ds/shared";
 import { isSchoolReadOnly } from "@ds/shared/schools";
-import { skipReason } from "../messages/gate.js";
 
 export async function recordMessages(
   tx: Tx,
