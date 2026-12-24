@@ -1,0 +1,36 @@
+import { dateOnly, isMinor, istDate } from "./calendar.ts";
+export type Consent = {
+  dob: Date;
+  optedOutAt: Date | null;
+  whatsappOptIn: boolean;
+  guardianName: string | null;
+  guardianPhoneE164: string | null;
+  guardianConsentAt: Date | null;
+};
+export function skipReason(
+  student: Consent,
+  admission: Date,
+  connected: boolean,
+  writable: boolean,
+) {
+  if (!writable) return "school_read_only";
+  if (student.optedOutAt) return "opted_out";
+  if (!student.whatsappOptIn) return "no_opt_in";
+  if (
+    isMinor(dateOnly(student.dob), istDate(admission)) &&
+    !(student.guardianName && student.guardianPhoneE164 && student.guardianConsentAt)
+  )
+    return "guardian_consent_required";
+  return connected ? null : "whatsapp_not_connected";
+}
+
+import type { WaJob } from "./contract/whatsapp.ts";
+
+export function whatsappDestination(job: WaJob) {
+  if ("messageId" in job) return { task: "whatsapp.send", jobId: `send-${job.messageId}` };
+  if ("callbackId" in job) return { task: "whatsapp.inbound", jobId: `inbound-${job.callbackId}` };
+  if ("attemptId" in job) return { task: "whatsapp.connect", jobId: `connect-${job.attemptId}` };
+  return { task: "whatsapp.health", jobId: `health-${job.accountId}` };
+}
+
+export const studentMessageTypes = ["m7_payment", "m7_admission", "m7_tick"] as const;

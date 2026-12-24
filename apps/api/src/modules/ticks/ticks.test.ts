@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { takeReceiptNumber, withSchool } from "@ds/db";
+import { skipReason } from "@ds/shared";
 import { tickResultSchema, tickSchema, trainerSchema } from "@ds/shared/contract";
 import { setTestNow } from "@ds/shared/time";
 import { afterEach, expect, it } from "vitest";
-import { skipReason } from "../messages/gate.js";
 import { trainerPhone } from "../owner/fixtures.js";
 import { classroom } from "../trainer/fixtures.js";
 import { tickLesson } from "./service.js";

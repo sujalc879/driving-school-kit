@@ -59,7 +59,13 @@
         "STORAGE_LOCAL_DIR",
         "PUSH_DRIVER",
         "AWS_REGION",
-        "S3_BUCKET"
+        "S3_BUCKET",
+        "WHATSAPP_DRIVER",
+        "META_APP_ID",
+        "META_APP_SECRET",
+        "META_GRAPH_VERSION",
+        "META_ES_CONFIG_ID",
+        "META_WEBHOOK_VERIFY_TOKEN"
       ]
     },
     "@ds/api#test": {
@@ -98,7 +104,12 @@
         "STORAGE_DRIVER",
         "STORAGE_LOCAL_DIR",
         "AWS_REGION",
-        "S3_BUCKET"
+        "S3_BUCKET",
+        "WHATSAPP_DRIVER",
+        "DATA_ENCRYPTION_KEY",
+        "META_APP_ID",
+        "META_APP_SECRET",
+        "META_GRAPH_VERSION"
       ]
     },
     "@ds/worker#test": {

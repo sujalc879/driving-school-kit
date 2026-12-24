@@ -82,6 +82,7 @@ export const permissions = {
   manageSchoolProfile: ["owner"],
   viewFeeReports: ["owner"],
   managePayments: ["owner"],
+  manageWhatsApp: ["owner"],
   manageSetup: ["owner"],
   trainerSchedule: ["trainer"],
   classActions: ["trainer", "owner"],

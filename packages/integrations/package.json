@@ -10,7 +10,8 @@
   },
   "exports": {
     "./storage": "./src/storage/index.ts",
-    "./push": "./src/push/fake.ts"
+    "./push": "./src/push/fake.ts",
+    "./whatsapp": "./src/whatsapp/index.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.900.0",
