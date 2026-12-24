@@ -133,7 +133,7 @@ Use a fresh pair, private storage and secrets from the [M7 setup](plans/M7-whats
 
 Sign in as `owner1@example.test` using the private demo output. Open **Settings → WhatsApp settings → Continue in browser**. The emulator's browser should open `http://localhost:8084/settings/whatsapp` with nothing else in the address. Sign in there, choose **Simulate connection** and return to the app. The status should refresh by itself. If the image has no usable browser, expect a clear message, then finish this step in a browser on the Mac and note the missing handoff.
 
-Start the owner test in the app and run the helper's `confirm` command. Repeat the delivery, resend and STOP steps from the [walkthrough](plans/M7-whatsapp.md#validation-and-acceptance). Check that long choices wrap and that every control is easy to tap. Sign out and follow the verified cleanup steps. This walkthrough has not been run yet. The web app was checked at phone size in a desktop browser.
+Start the owner test in the app and run the helper's `confirm` command. Repeat the delivery, resend and STOP steps from the [walkthrough](plans/M7-whatsapp.md#validation-and-acceptance). Check that long choices wrap and that every control is easy to tap. Sign out and follow the verified cleanup steps. Expo Go includes the browser module, so no development build is needed. This walkthrough has not been run yet. The web app was checked at phone size in a desktop browser.
 
 ## Installation and troubleshooting
 
