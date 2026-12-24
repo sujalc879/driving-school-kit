@@ -88,6 +88,7 @@ export const whatsappStateSchema = z.strictObject({
   templates: z.array(templateSchema),
   billing: z.enum(["unknown", "missing", "confirmed"]),
   test: z.enum(["pending", "sent", "passed", "failed"]),
+  testReason: reason,
   failedCount: z.int().nonnegative(),
   readOnly: z.boolean(),
   driver: z.enum(["fake", "meta"]),

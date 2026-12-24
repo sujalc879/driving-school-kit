@@ -19,16 +19,17 @@ export const unresolvedFailures = (at: Date): Prisma.MessageWhereInput => ({
   OR: [{ status: "failed" }, { uncertainAt: { not: null } }],
 });
 
+type OwnerTest = { stage: string; expiresAt: Date; errorCode: string | null };
 function testState(
   passed: boolean,
-  test: { stage: string; expiresAt: Date } | null,
+  test: OwnerTest | null,
   at: Date,
-): WhatsappState["test"] {
-  if (passed) return "passed";
-  if (!test) return "pending";
-  if (test.stage === "sent") return "sent";
-  if (test.stage === "matched") return "pending";
-  return test.stage === "pending" && test.expiresAt > at ? "pending" : "failed";
+): Pick<WhatsappState, "test" | "testReason"> {
+  if (passed) return { test: "passed", testReason: null };
+  if (test?.stage === "sent") return { test: "sent", testReason: null };
+  if (!test || test.stage === "matched" || (test.stage === "pending" && test.expiresAt > at))
+    return { test: "pending", testReason: null };
+  return { test: "failed", testReason: test.errorCode ?? "test_expired" };
 }
 
 /** Everything the Settings screen shows. It never includes a code, token or provider ID. */
@@ -70,12 +71,13 @@ export async function whatsappState(
       templates: [],
       billing: "unknown",
       test: "pending",
+      testReason: null,
     };
   const templates = await tx.whatsappTemplate.findMany();
   const test = await tx.whatsappAttempt.findFirst({
     where: { kind: "test", generationId: account.generationId, stage: { not: "superseded" } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { stage: true, expiresAt: true },
+    select: { stage: true, expiresAt: true, errorCode: true },
   });
   return {
     ...base,
@@ -94,6 +96,6 @@ export async function whatsappState(
       return [{ name, language, version, status, reason: rejectReason }];
     }),
     billing: account.billingStatus as WhatsappState["billing"],
-    test: testState(!!account.testPassedAt, test, at),
+    ...testState(!!account.testPassedAt, test, at),
   };
 }

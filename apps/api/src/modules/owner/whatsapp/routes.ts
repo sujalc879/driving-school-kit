@@ -5,11 +5,23 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { checkTransport, forbidden } from "../../auth/session.js";
 import { actor } from "../common.js";
 import {
+  messageFailures,
+  messageHistory,
+  receiptStatuses,
+  replayResend,
+  resendMessage,
+} from "./history.js";
+import {
   acceptedSchema,
   challengeSchema,
   connectSchema,
   emptyQuerySchema,
+  listSchema,
+  messagePageSchema,
+  ownerIdSchema,
   permissions,
+  receiptStatusesSchema,
+  receiptStatusQuerySchema,
   requestIdSchema,
   signupAttemptSchema,
   whatsappStateSchema,
@@ -109,6 +121,63 @@ export async function whatsappRoutes(app: FastifyInstance, { whatsapp, webUrl }:
       } catch (error) {
         if (!isClientRequestConflict(error)) throw error;
         const prior = await req.withSchool((tx) => replayTest(tx, req.body, actor(req.session)));
+        if (!prior) throw error;
+        return reply.code(200).send(prior);
+      }
+    },
+  );
+  api.get(
+    `${path}/failures`,
+    { config, schema: { querystring: listSchema, response: { 200: messagePageSchema } } },
+    (req) => req.withSchool((tx) => messageFailures(tx, req.query, actor(req.session), whatsapp)),
+  );
+  api.get(
+    `${path}/receipts`,
+    {
+      config,
+      schema: { querystring: receiptStatusQuerySchema, response: { 200: receiptStatusesSchema } },
+    },
+    (req) =>
+      req.withSchool((tx) =>
+        receiptStatuses(tx, req.query.paymentIds, actor(req.session), whatsapp),
+      ),
+  );
+  api.get(
+    "/v1/owner/students/:id/messages",
+    {
+      config,
+      schema: {
+        params: ownerIdSchema,
+        querystring: listSchema,
+        response: { 200: messagePageSchema },
+      },
+    },
+    (req) =>
+      req.withSchool((tx) =>
+        messageHistory(tx, req.params.id, req.query, actor(req.session), whatsapp),
+      ),
+  );
+  api.post(
+    "/v1/owner/messages/:id/resend",
+    {
+      config,
+      schema: {
+        params: ownerIdSchema,
+        querystring,
+        body: requestIdSchema,
+        response: { 200: acceptedSchema, 202: acceptedSchema },
+      },
+    },
+    async (req, reply) => {
+      const { id } = req.params;
+      try {
+        const { created, result } = await req.withSchool((tx) =>
+          resendMessage(tx, id, req.body, actor(req.session), whatsapp),
+        );
+        return reply.code(created ? 202 : 200).send(result);
+      } catch (error) {
+        if (!isClientRequestConflict(error)) throw error;
+        const prior = await req.withSchool((tx) => replayResend(tx, id, req.body));
         if (!prior) throw error;
         return reply.code(200).send(prior);
       }

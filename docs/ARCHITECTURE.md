@@ -188,6 +188,7 @@ Each event creates exactly one message row in its own transaction. Admissions wi
    - A definite temporary refusal is tried 3 times with back-off. After that, or after a permanent refusal, the message is `failed`, the owner gets one push and the receipt shows **Resend**.
    - A lost answer is *uncertain*. We never repeat it, because the student may already have the message. The owner sees it, and a later status webhook settles it.
    - A receipt whose PDF can't be created or verified is `failed`. It is never sent as text only.
+   - **Resend** is offered for the latest attempt only, after a definite failure. The event must still stand: a valid payment with a ready original PDF, a lesson that is still ticked or an enrollment that isn't cancelled. The consent gate, plan and connection must allow it. It adds a new message row with the next attempt number, today's phone number and the current sender. The failed row stays unchanged, and repeating a request ID returns the same attempt. An uncertain message can't be resent.
 7. **No consent, opted out, under 18 without guardian consent, or WhatsApp not connected:** the message row is `skipped` with a `skip_reason`. The receipt is still generated, and the owner can download or share it.
 
 ### B. Later payment
@@ -279,7 +280,7 @@ The trainer taps **Absent**. The session becomes `absent`, and the lesson count 
    Each finished stage is saved, so a retry carries on from there. If the one-time code was spent before a token was saved, the owner connects again.
 4. A checklist on the screen shows three items:
    - *Templates approved*, which the worker polls.
-   - *Payment method added in Meta*, with a link to Meta Business Suite. Tech Provider clients pay Meta directly.
+   - *Payment method added in Meta*, with a link to WhatsApp Manager in Meta Business Suite. Tech Provider clients pay Meta directly.
    - *Owner test*. The screen shows a phrase that is valid for ten minutes. The owner sends it to the school's number from a different WhatsApp account. We answer that sender with one fixed message, and its delivered or read status passes the test. No student template is needed or allowed before the account is connected.
    When all three pass and the number is healthy, the status becomes `connected`.
 5. **Until `connected`, outbound messages are `skipped`** (`skip_reason = whatsapp_not_connected`), not held back. Stale lesson messages are worse than none. Connecting later never releases them.
@@ -364,16 +365,16 @@ Design rules: buttons at least 48 px tall, at most 2 taps to tick, no fee data a
 
 ### Owner (app + web)
 
-Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events. M5 adds collection tiles, payments, issuing receipts and irreversible voids. M6 adds fee reports, web downloads and native sharing. Message delivery remains a later milestone.
+Owner lists load 25 records at a time on demand. Student search waits 300 ms after typing, and the student list renders visible rows in a virtualized list. M3 Home links to Students, Trainers, Schedule, Courses and Settings. The name edit keeps the M2 profile contract. Settings saves only edited fields and refreshes the form from the saved school. Settings adds the address, phone, private PNG or JPEG logo (512 KiB, up to 4096 px per side), prefix, working days and holidays. After an upload failure, a school-scoped read checks the current key before removing an unpublished file, including when a plan expires during upload. The local driver stores logos privately and authenticated owners can read only their own school's logo. Schedule supports a day/week grid on wide screens and a navigable day list on phones. The full screen descriptions below also include later milestones. M4 adds class actions, checklist overrides, nightly generation and fake notification events. M5 adds collection tiles, payments, issuing receipts and irreversible voids. M6 adds fee reports, web downloads and native sharing. M7 adds the WhatsApp connection, dated message history with readable reasons, delivery status beside each payment and Resend. Receipt downloads work without it.
 
-1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status.
+1. **Home**: today's classes, today's and this month's collection, total balance due, failed messages, sessions that need attention, and WhatsApp connection status. Failed messages cover the last 30 days, count each event once and link to the student. Archived students and those who can't be messaged are left out.
 2. **Students**: search and filters (course, trainer, status, balance due). **Add student** opens the admission form.
 3. **Student profile**: details, guardian (if under 18), consent status, enrollment, checklist (read-only with an override), payments with receipt status (Sent / Delivered / Failed / Skipped, Resend, Download/Share, Void), message history, **Call**.
 4. **Trainers**: add, edit, deactivate, reset password; each trainer's schedule.
 5. **Schedule**: a day/week grid on wide screens and a day list on a phone. Move, cancel or change time for any class.
 6. **Courses**: fee, class length, editable lesson list.
 7. **Fee collection** lets owners pick a month, financial quarter or financial year. Show valid totals, cash and UPI, course and time breakdowns, separate Valid and Voided lists, and Excel and PDF exports.
-8. **Settings**: school profile, logo, receipt prefix, working days, **holidays**, **WhatsApp connection**, notifications.
+8. **Settings**: school profile, logo, receipt prefix, working days, **holidays**, **WhatsApp connection**, notifications. Meta's sign-up runs on the web page only, and its script loads after the owner chooses to connect. The mobile app opens that page in the browser without any credential in the address. A signed-out owner signs in there and continues.
 
 ### Admin (web only)
 

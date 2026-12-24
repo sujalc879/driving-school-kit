@@ -156,6 +156,7 @@ it("shows the connection, its checklist and why it needs attention", async () =>
     templates: [],
     billing: "unknown",
     test: "pending",
+    testReason: null,
     failedCount: 0,
     readOnly: false,
     driver: "fake",
@@ -239,7 +240,7 @@ it("gives a short-lived phrase only while a number is connected", async () => {
   expect(await attempt(d, first.id)).toMatchObject({ stage: "superseded", inputEnc: null });
   expect(code(await ask(input))).toBe("WHATSAPP_SIGNUP_EXPIRED");
   setTestNow("2027-01-04T06:10:00+05:30");
-  expect((await state(d)).test).toBe("failed");
+  expect(await state(d)).toMatchObject({ test: "failed", testReason: "test_expired" });
   // An ID used for one kind of request cannot be used for the other.
   const web = await browser(d);
   const { clientRequestId } = await attempt(d, second.id);

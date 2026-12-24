@@ -49,6 +49,9 @@ it("guards every owner setup route", async () => {
     "schedule?date=2027-01-04&view=day",
     `free-slots?${new URLSearchParams(slot)}`,
     "whatsapp",
+    "whatsapp/failures",
+    `whatsapp/receipts?paymentIds=${id}`,
+    `students/${id}/messages`,
   ];
   const writes: [Parameters<typeof call>[0], string, object?][] = [
     [
@@ -95,6 +98,7 @@ it("guards every owner setup route", async () => {
       { attemptId: id, state: "state", mode: "coexistence", ...fakeSignup(id) },
     ],
     ["POST", "whatsapp/test", { clientRequestId: id }],
+    ["POST", `messages/${id}/resend`, { clientRequestId: id }],
   ];
   for (const [method, path, body] of [
     ...reads.map((p) => ["GET", p, undefined] as const),

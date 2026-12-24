@@ -58,6 +58,7 @@ it("only hands off to the fixed credential-free WhatsApp page", () => {
     templates: [],
     billing: "unknown",
     test: "pending",
+    testReason: null,
     failedCount: 0,
     readOnly: false,
     driver: "fake",

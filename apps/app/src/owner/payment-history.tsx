@@ -1,14 +1,18 @@
 import { formatDate, formatINR, istDate } from "@ds/shared";
-import type { PaymentItem, PaymentPage } from "@ds/shared/contract";
+import type { MessageView, PaymentItem, PaymentPage } from "@ds/shared/contract";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { useOnline, useReceiptDownload } from "../api/hooks/payments";
+import { useReceiptStatuses } from "../api/hooks/whatsapp";
 import { Button, Notice, styles } from "../ui/forms";
 import { PaymentForm, VoidForm } from "./payment-form";
 import { ui } from "./ui";
+import { messageText } from "./whatsapp/labels";
+import { Resend } from "./whatsapp/messages";
 
-function Documents({ item }: { item: PaymentItem }) {
+type DocumentsProps = { item: PaymentItem; message?: MessageView | null; readOnly: boolean };
+function Documents({ item, message, readOnly }: DocumentsProps) {
   const { download, disabled, error } = useReceiptDownload();
   const action = Platform.OS === "web" ? "Download" : "Share";
   return (
@@ -43,10 +47,13 @@ function Documents({ item }: { item: PaymentItem }) {
         })}
       </View>
       <Notice message={error} />
-      {item.messageStatus && (
-        <Text style={ui.muted}>
-          WhatsApp · {item.messageStatus === "queued" ? "Delivery disabled" : "Skipped"}
-        </Text>
+      {message && (
+        <>
+          <Text style={ui.muted}>WhatsApp · {messageText(message)}</Text>
+          <View style={styles.row}>
+            <Resend key={message.id} message={message} readOnly={readOnly} />
+          </View>
+        </>
       )}
     </>
   );
@@ -64,6 +71,8 @@ type Props = {
 export function PaymentHistory({ page, enrollmentId, items, record, readOnly, refreshing }: Props) {
   const router = useRouter();
   const online = useOnline();
+  // Receipts stay available when this separate status can't be loaded.
+  const messages = useReceiptStatuses(items.map((item) => item.id));
   const payable = !page.archived && page.status !== "cancelled" && page.balancePaise > 0;
   const [intent, setIntent] = useState<string | null>(
     record && payable && !readOnly ? "record" : null,
@@ -133,7 +142,7 @@ export function PaymentHistory({ page, enrollmentId, items, record, readOnly, re
               Voided {formatDate(istDate(new Date(item.voidedAt)))} · {item.voidReason}
             </Text>
           )}
-          <Documents item={item} />
+          <Documents item={item} message={messages.data?.get(item.id)} readOnly={readOnly} />
           {item.status === "valid" && !intent && (
             <Button
               secondary

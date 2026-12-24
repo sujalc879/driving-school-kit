@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { randomUUID } from "node:crypto";
-import type { PaymentItem, PaymentPage } from "@ds/shared/contract";
+import type { MessageView, PaymentItem, PaymentPage } from "@ds/shared/contract";
 import { setTestNow } from "@ds/shared/time";
 import {
   focusManager,
@@ -26,6 +26,7 @@ vi.mock("expo-router", async () => {
     useRouter: () => ({}),
     useLocalSearchParams: () => ({ enrollmentId }),
     useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
+    useIsFocused: () => true,
   };
 });
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
@@ -74,7 +75,18 @@ const blank: PaymentPage = {
   items: [],
   nextCursor: null,
 };
+const delivery: MessageView = {
+  id: randomUUID(),
+  studentId: blank.studentId,
+  createdAt: "2027-01-04T01:25:00.000Z",
+  template: "payment_receipt",
+  status: "delivered",
+  reason: null,
+  paymentId,
+  canResend: false,
+};
 let page: PaymentPage;
+let message: MessageView | null;
 let client: QueryClient;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
@@ -91,10 +103,18 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   page = structuredClone(blank);
+  message = null;
   request.mockImplementation(async (path, options) => {
     if (path === "/v1/owner/settings") return settings;
     if (options?.method === "POST") return write(path, options);
     if (path.endsWith("/download")) return download(path, options);
+    if (path.includes("/whatsapp/receipts?paymentIds="))
+      return {
+        items: (path.split("=")[1] ?? "").split(",").map((id) => ({
+          paymentId: id,
+          message: id === paymentId ? message : null,
+        })),
+      };
     if (path.includes("/payments?")) return page;
     throw new Error("Unexpected request");
   });
@@ -239,11 +259,13 @@ it("keeps the archived reversal reason on a retry and shows both PDFs", async ()
         paidPaise: 0,
         balancePaise: 600000,
       };
+      message = { ...delivery, status: "skipped", reason: "payment_voided" };
       return { paymentId, voidedAt, voidFileId };
     });
+  message = delivery;
   await render();
   expect(container.textContent).not.toContain("Record payment");
-  expect(container.textContent).toContain("Delivery disabled");
+  expect(container.textContent).toContain("WhatsApp · Delivered");
   await click("Void");
   expect(container.textContent).toContain("This student is archived");
   await click("Confirm void");
@@ -260,7 +282,7 @@ it("keeps the archived reversal reason on a retry and shows both PDFs", async ()
   expect(container.textContent).toContain("Voided 04 Jan 2027 · Wrong amount");
   expect(container.textContent).toContain("Download original PDF");
   expect(container.textContent).toContain("Download VOID PDF");
-  expect(container.textContent).toContain("WhatsApp · Skipped");
+  expect(container.textContent).toContain("WhatsApp · Not sent · the payment was voided");
 });
 
 it("offers a legacy original and warns before a reversal without a printable copy", async () => {

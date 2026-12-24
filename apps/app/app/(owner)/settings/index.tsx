@@ -6,6 +6,7 @@ import {
 } from "@ds/shared/contract";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { launchImageLibraryAsync } from "expo-image-picker";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Image, Text, View } from "react-native";
@@ -20,11 +21,24 @@ export default function SettingsPage() {
       {data && (
         <>
           <School settings={data} />
+          <Whatsapp />
           <Logo visible={data.hasLogo} />
           <Holidays today={data.today} />
         </>
       )}
     </OwnerPage>
+  );
+}
+function Whatsapp() {
+  const router = useRouter();
+  return (
+    <View style={styles.card}>
+      <Text style={styles.heading}>WhatsApp</Text>
+      <Text style={styles.text}>
+        Send receipts and lesson updates from the school's own number.
+      </Text>
+      <Button label="WhatsApp settings" onPress={() => router.push("/(owner)/settings/whatsapp")} />
+    </View>
   );
 }
 function editable({ name, phone, address, receiptPrefix, workingDays }: Settings) {

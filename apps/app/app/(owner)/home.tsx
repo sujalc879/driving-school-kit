@@ -11,6 +11,7 @@ import { AccountActions } from "../../src/auth/account-actions";
 import { Attention } from "../../src/owner/attention";
 import { OwnerNavigation } from "../../src/owner/navigation";
 import { State, ui } from "../../src/owner/ui";
+import { WhatsappSummary } from "../../src/owner/whatsapp/summary";
 import { Button, Field, Notice, Page, styles, useAction } from "../../src/ui/forms";
 
 function NameForm({ profile, close }: { profile: SchoolProfile; close: () => void }) {
@@ -75,6 +76,7 @@ export default function Home() {
           <Text style={styles.heading}>{school.data.name}</Text>
           {school.data.readOnly && <Notice message="This school is read-only" />}
           <CollectionTiles query={collections} />
+          <WhatsappSummary readOnly={school.data.readOnly} />
           <Attention readOnly={school.data.readOnly} />
           <OwnerNavigation />
           {edit ? (
