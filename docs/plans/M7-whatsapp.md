@@ -22,6 +22,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 01:53 IST) Step 5. Added `apps/api/src/modules/messages/delivery.ts` and `apps/worker/src/whatsapp/{student-message,callback}.ts`, switched the three producers to `m7_*` rows, and let the winning receipt render release its message. 33 of 33 deliberate faults across Steps 3 to 5 fail a named test. One of them first went unnoticed and led to a new test.
 - [x] (2026-12-25 02:12 IST) Step 6. Added message history, failures, receipt status and resend in `apps/api/src/modules/owner/whatsapp/history.ts`. Added `apps/app/src/api/hooks/whatsapp.ts`, `apps/app/src/owner/whatsapp/` and the `settings/whatsapp` screen, and updated Home, Settings, the student profile and payments. Installed `expo-web-browser` 58.1.0. `pnpm verify` passed 419 tests and `pnpm build` completed six builds. All 37 deliberate faults fail a named test. Four of them first went unnoticed and led to stronger tests. The Expo pages named in this step were read after the code was written (see Surprises).
 - [x] (2026-12-25 02:21 IST) Step 7, web. Added the local-only helper `apps/worker/src/whatsapp/demo.ts` and ran the whole web walkthrough in Chromium on a fresh disposable pair (see Artifacts). It found one layout defect, now fixed: long choices ran off a 360 px screen. Updated `README.md`, `docs/ANDROID.md` and `docs/ARCHITECTURE.md`. Reviewed the whole change against the Code Review Rules, which found and fixed one lost STOP (see Surprises). `pnpm verify` passed 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. All 41 deliberate faults from Steps 6 and 7 fail a named test. The production builds and an Android bundle compile. The bundle holds the browser handoff and not Meta's script.
+- [x] (2026-12-25 02:41 IST) Merged to `main` in pull request 10. Its checks pass, so `main` is green again.
 - [ ] (2026-12-25 02:21 IST) Step 7, Android. Run the DrivingSchoolTest walkthrough on the owner's Mac. The cloud container has no emulator.
 - [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
 
@@ -102,6 +103,8 @@ PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONF
 **2026-12-25 · A failed try to replace a number is mentioned for one day.** The current number keeps working, so the screen says that the last try did not work and then lets it go. A sign-up that set up the current account no longer explains it once health checks pass.
 
 **2026-12-25 · Say why the owner test failed.** `whatsappStateSchema` gained `testReason`, so the screen can explain a hidden number, the school's own number or an expired phrase.
+
+**2026-12-25 · Owner instruction.** M7 is merged but not ready for real schools. Keep `WHATSAPP_DRIVER=fake` everywhere until the Android walkthrough and the real Meta test are both done and ticked in Progress. The Meta test itself needs `meta`, but only on the owner's computer, with Meta's test number and their own phone.
 
 ## Outcomes & Retrospective
 
