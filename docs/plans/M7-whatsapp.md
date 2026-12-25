@@ -23,7 +23,7 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 02:12 IST) Step 6. Added message history, failures, receipt status and resend in `apps/api/src/modules/owner/whatsapp/history.ts`. Added `apps/app/src/api/hooks/whatsapp.ts`, `apps/app/src/owner/whatsapp/` and the `settings/whatsapp` screen, and updated Home, Settings, the student profile and payments. Installed `expo-web-browser` 58.1.0. `pnpm verify` passed 419 tests and `pnpm build` completed six builds. All 37 deliberate faults fail a named test. Four of them first went unnoticed and led to stronger tests. The Expo pages named in this step were read after the code was written (see Surprises).
 - [x] (2026-12-25 02:21 IST) Step 7, web. Added the local-only helper `apps/worker/src/whatsapp/demo.ts` and ran the whole web walkthrough in Chromium on a fresh disposable pair (see Artifacts). It found one layout defect, now fixed: long choices ran off a 360 px screen. Updated `README.md`, `docs/ANDROID.md` and `docs/ARCHITECTURE.md`. Reviewed the whole change against the Code Review Rules, which found and fixed one lost STOP (see Surprises). `pnpm verify` passed 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. All 41 deliberate faults from Steps 6 and 7 fail a named test. The production builds and an Android bundle compile. The bundle holds the browser handoff and not Meta's script.
 - [x] (2026-12-25 02:41 IST) Merged to `main` in pull request 10. Its checks pass, so `main` is green again.
-- [ ] (2026-12-25 02:21 IST) Step 7, Android. Run the DrivingSchoolTest walkthrough on the owner's Mac. The cloud container has no emulator.
+- [x] (2026-12-25 10:33 IST) Step 7, Android. Ran the DrivingSchoolTest walkthrough on the owner's Mac in Expo Go 58.0.7, from `307877c`, with a fresh disposable pair, the real clock and the fake drivers (see Artifacts). The handoff in the emulator's test browser, the owner test, delivery, resend, STOP and the touch targets passed. Back from that browser opened Expo Go's own home, so the return used Recents (see Surprises). Changed `docs/ANDROID.md` and this plan. `pnpm verify` passed 420 tests. The real Meta test below is still open, so `WHATSAPP_DRIVER` stays `fake`.
 - [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
 
 ## Surprises & Discoveries
@@ -55,6 +55,12 @@ The final review found that a STOP could be lost. A student's WhatsApp ID can ch
 The walkthrough's worker first looked for Chromium in a folder with another version, so no receipt was rendered. The receipt message stayed queued, as designed. After a restart with the correct path, the worker recovered the receipt and sent it within 15 seconds without a manual step.
 
 PostgreSQL evaluates check constraints on the insert half of `INSERT … ON CONFLICT` even when the row exists. Reconnecting the same connected number through Prisma's `upsert` therefore broke `whatsapp_accounts_connected_check`. The job now reads the locked row and then updates or creates it.
+
+On DrivingSchoolTest, Back from the browser closed it and opened Expo Go's own home (`host.exp.exponent/.experience.HomeActivity`) in a new task. The app's `ExperienceActivity` kept running in its own task, and Recents returned to it with the WhatsApp screen refreshed. This matches `expo-web-browser` 58.1.0. With its defaults, `openBrowserAsync` opens the browser from `BrowserProxyActivity` in a separate task, and when the browser closes, that activity opens the package's launch activity (`returnToMainApp`). In Expo Go that is Expo Go's home, and in a development or store build it is the app. Expo Go ships its own copy of the module, so this is likely but not proven. Back was not tried in a development or store build.
+
+The emulator's only browser is WebView Browser Tester 124. It has no Custom Tabs, the in-app browser view that `expo-web-browser` prefers, but `openBrowserAsync` still opened it at the exact address. Its address bar kept that address while the page moved to sign-in and back, so the sign-in address could not be read on Android. `continues to WhatsApp settings only for an owner who came from that page` in `apps/app/src/auth/screens.test.ts` covers its fixed keyword.
+
+25 Dec 2026 is the seed's demo holiday, so every tick on Android was an extra lesson through the owner override. A second extra lesson on the same day first asks "Record another lesson in this class?". The tick meant to leave a lesson message waiting for STOP opened that prompt, and `demo.ts stop` ran before **Confirm second lesson** was tapped. No lesson message was waiting when STOP arrived, so the Android run did not check that STOP cancels one. The web walkthrough and `honors %s once and cancels only what has not been sent` in `apps/worker/src/whatsapp/inbound.test.ts` cover it. The confirmed lesson after STOP was skipped.
 
 ## Decision Log
 
@@ -112,9 +118,9 @@ All seven local steps are built. An owner can connect a number, prove it, see ea
 
 What the evidence covers:
 
-- **Simulated.** Tests and the web walkthrough use the fake driver. Signed callbacks go through the real webhook, database, queue and worker.
+- **Simulated.** Tests and both walkthroughs, in a desktop browser and on DrivingSchoolTest, use the fake driver. Signed callbacks go through the real webhook, database, queue and worker.
 - **Stubbed HTTP.** The live driver's requests are checked against recorded shapes. Meta has not received any of them.
-- **Not done.** No Android run, no message through Meta, no real sign-up popup and no App Review. `docs/BUILD_GUIDE.md` lists the live checks for M7.
+- **Not done.** No message through Meta, no real sign-up popup and no App Review. `docs/BUILD_GUIDE.md` lists the live checks for M7. `WHATSAPP_DRIVER` stays `fake` until the real Meta test is also recorded and ticked in Progress.
 
 Meta has confirmed none of the following. Check them first in live acceptance:
 
@@ -124,6 +130,8 @@ Meta has confirmed none of the following. Check them first in live acceptance:
 - `primary_funding_id` on the WhatsApp account shows that a payment method exists. If it does not, the school stays on "Waiting for Meta to confirm the payment method" and never sends;
 - a new number registers with the PIN that the owner chose;
 - Meta's popup works in the browser view that the mobile app opens. Until that is known, connect on a computer.
+
+Not checked: the handoff in a browser with Custom Tabs, such as Chrome, and whether Back returns to the app in a development or store build. The emulator has only a WebView test browser, and in Expo Go Back opens Expo Go's home (see Surprises).
 
 Left for M8: sending the owner alerts (`message_failed` and `whatsapp_action_needed`) as real pushes, and WhatsApp status and message logs in Admin.
 
@@ -358,6 +366,20 @@ Web walkthrough on 25 Dec 2026, 02:11 to 02:21 IST, in Chromium with a moving cl
 - At 360 px: text at least 16 px, controls at least 48 px high, nothing wider than the screen.
 - Offline: buttons off, and nothing was sent on reconnecting.
 - API and worker logs and the audit log held no phone number, phrase or secret. All used payloads were erased. Each failure raised one owner alert.
+
+Android walkthrough on 25 Dec 2026, 09:50 to 10:33 IST, on DrivingSchoolTest (Android 15 AOSP, 1080 × 2400 at 400 dpi) in Expo Go 58.0.7 at `307877c`. A fresh pair took eight migrations and the demo seed, and `inspect-demo` gave the expected result. Run files stayed in a private 0700 directory. The API and worker ran with a new synthetic app secret and verify token, an empty `CLOCK_OVERRIDE` and the fake drivers. The fake drivers handled every WhatsApp message and push, so none went to Meta, Expo's push service or a phone. `run` and `metro 4104 8084` ran in persistent sessions, and `status` confirmed DrivingSchoolTest at emulator-5580 before `open 4104 8084`. Every Android command went through the helper, and the personal phone was left alone.
+
+- Signed in to the app as `owner1@example.test`. Home and WhatsApp settings showed the Simulation label.
+- Diya's lesson before connecting: "Not sent · WhatsApp was not connected". It stayed so after connecting.
+- **Continue in browser** opened the image's only browser at exactly `http://localhost:8084/settings/whatsapp`. Signing in there continued to WhatsApp settings. Both choices fit the 432 dp width, and the longer one wrapped onto two lines. Simulated sign-up showed Connecting, five approved templates, confirmed billing and the owner test to do.
+- Back in the app through Recents, the screen showed Connecting within about a second, without tapping **Refresh status**. **Start test** in the app showed the phrase with a ten-minute deadline. At the first check, about three seconds after `confirm`, the screen already showed Connected.
+- Aarav's lesson: undone after 17 seconds and shown as "Not sent · the lesson was undone". The next one was still queued at 47 seconds and was sent when checked at about 68 seconds. The profile showed one Sent, then Read within about four seconds of `read`, without leaving the screen.
+- A ₹100 cash payment became receipt `DECCAN/2026-27/0003` and showed "WhatsApp · Sent" within about three seconds. **Share original PDF** showed one PDF in the chooser, which was closed without a target. After `fail` the payment showed the failure and **Resend payment receipt**. Two taps at once left one resend in the audit log and one new attempt under the same receipt number, and the school still had four payments. The API does not log requests, so how many requests the taps sent is unknown. A second failure appeared once on Home as "1 message needs attention" and was resent from there.
+- STOP: the profile showed "WhatsApp · Opted out" with the date, and the next lesson was "Not sent · the student sent STOP". A late failure of the last receipt then offered no Resend on the profile or Home.
+- In UI hierarchy dumps of Home, Settings, WhatsApp settings in each state, Students, the profile, the payment form, Payments and the checklist, every clickable app control fully on screen was at least 120 px high and wide. That is 48 dp (density-independent pixels) at 400 dpi. None was wider than the screen. UIAutomator could not read the screen while the Undo bar counted down, so its button was measured on a screenshot: 174 × 120 px. The second-lesson prompt was not measured. A search of the app's styles found no font size below 16.
+- The final `inspect` reported connected, owner test passed, one opt-out, four payments (three seeded and the new one), three receipt attempts failed by the fixture, and lesson rows skipped for no connection, undo and STOP, plus one read.
+- Signing out in the app left the emulator's browser signed in to the web app, so it was signed out there separately. A search of the API and worker logs and of the 28 audit rows written from 09:54 found no +91 or bare 10-digit number, owner-test phrase, demo password, app secret or verify token. The emulator, Metro, API, worker and both containers were stopped and the private files deleted.
+- Not repeated on Android: STOP cancelling a waiting message (see Surprises), Tara's consent, Konkan's isolation, the trainer's limits and offline mode. The web walkthrough covers them.
 
 Sample proposed disconnected response, without credentials or a recipient.
 
