@@ -274,6 +274,7 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 - Reply "STOP": the student shows "Opted out", and the next tick creates a `skipped` row.
 - A request with a wrong webhook signature gets 401, and nothing is stored.
 - **Then record the App Review screencast** (connect WhatsApp, then a message arriving) and submit App Review + access verification in the Meta app dashboard.
+- **M7 is not ready for real schools** until its plan records both the Android walkthrough (`docs/ANDROID.md`) and the Meta test above. Keep `WHATSAPP_DRIVER=fake` everywhere until then. Use `meta` only on your own computer for that test, with Meta's test number and your own phone.
 
 ### M8 · Push, subscriptions, admin panel
 
@@ -337,6 +338,8 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 ---
 
 ## Part 6 · Pilot (4 weeks)
+
+**Before the first school:** check that `docs/plans/M7-whatsapp.md` records the Android walkthrough and the real Meta test. Only then set `WHATSAPP_DRIVER=meta` on the server.
 
 1. Onboard 2–3 schools: create the school in Admin, connect WhatsApp together with the owner (they need their phone and Facebook login), add a payment method in Meta, and import their students by CSV.
 2. Week 1: sit with each owner for one morning. Watch trainers use Today and Tick in the field (sunlight, one hand, weak network).
