@@ -43,6 +43,9 @@ export async function login(
 ) {
   const { platform } = body;
   checkTransport(req, platform);
+  // Checking a password takes real work, so one visitor can't try login after login either.
+  // Phone networks put many people behind one address. That is why the first number is high.
+  await app.authState.limit(reply, "login-address", req.ip, 100, 900);
   await app.authState.limit(reply, "login", `${body.login}\0${req.ip}`, 5, 900);
   const found = await findUserForLogin(body.login);
   const correct = await verify(found?.passwordHash ?? (await dummyHash), body.password);

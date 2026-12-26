@@ -21,7 +21,7 @@ WhatsApp and push stay simulated everywhere, also on the test server.
 - [x] (2026-12-27 03:58 IST) The product owner approved this plan with all six recommendations.
 - [x] (2026-12-27 04:18 IST) Step 1. Added `packages/shared/src/error-report.ts`, `packages/integrations/src/monitoring/`, `apps/api/src/plugins/request-log.ts`, `apps/api/src/queue-watch.ts` and `apps/worker/src/{log,run-job}.ts`, and installed `@sentry/node` 11.29.0. Every 503 and every failed job now carries its real cause into the log. Both programs report a crash and close the database when they stop. All 502 tests pass. 21 of 21 deliberate faults fail a test. Two first went unnoticed and led to stronger tests.
 - [x] (2026-12-27 04:38 IST) Step 2. Added `apps/api/src/plugins/endpoints.ts` and `apps/api/src/cross-school/`. The test compares its list with the router's own tree, tries all 114 routes with about 1,500 requests in 13 seconds, and found no leak. It also enforces that trainers never see money. Thirteen broken addresses are reported by name. 7 of 7 deliberate faults in the real API fail it, among them a new address in `buildApp()`, a new one inside a feature, an open one and a new ID in an old contract. All 504 tests pass.
-- [ ] Step 3. Security pass and its fixes.
+- [x] (2026-12-27 04:55 IST) Step 3. Reviewed the complete code against every rule (table under Artifacts) and fixed what the plan listed. Added `packages/shared/src/{settings.ts,repository-rules.test.ts}`, `apps/api/src/plugins/proxy.ts` and `@fastify/helmet` 13.2.1. A missing setting now stops a program at once and names itself in the log. Every answer tells browsers not to keep a copy. All 510 tests pass. 10 of 10 deliberate faults fail a test.
 - [ ] Step 4. Error reports from the app.
 - [ ] Step 5. Production images, and a rehearsal on one computer.
 - [ ] Step 6. The end-to-end test, also in CI.
@@ -47,7 +47,8 @@ Each of these was seen in this session, not assumed.
 - **Six known weaknesses in packages, none in code that we run on the server.** `effect` and `mysql2` belong to the Prisma command line, `unzipper` and `uuid` to parts of exceljs that we don't call, and `minimatch` (twice) to Expo's build tools. Step 3 confirms this and updates what can be updated.
 - **Sentry's package collects a lot by default.** Version 11 sends user info, cookies, headers, bodies, search parameters, database values and local variables unless told otherwise. We never hand it an error, a request or a query, load none of its collectors, switch each kind off, and drop every report that isn't ours. Its strict type stops our build when a new version collects one more thing.
 - **An outage could use up the month's reports.** Every failed request would send one. The same problem is now sent once in ten minutes. The log still has every line.
-- **Two lists of students continue after a position.** They ask for IDs greater than the cursor, so a random unknown ID can give another page than another school's ID, although nothing leaks. The cross-school test therefore compares with the direct neighbour of the foreign ID.
+- **Fastify ignores a plain number of trusted proxies.** `trustProxy: 1` is in many guides. Version 5.12 treats it as "trust nobody", because a hop count can't tell Caddy from a stranger. A test noticed. We now trust only a neighbour in our own private network.
+- **The student list continues after a position.** It asks for IDs greater than the cursor, so a random unknown ID can give another page than another school's ID, although nothing leaks. The cross-school test therefore compares with the direct neighbour of the foreign ID.
 - **The baseline failure was the container.** The project's Playwright 1.66.1 looks for browser build 1260 and this container has 1243. Links in `~/.cache/ms-playwright` fixed it. Nothing in the repository was wrong.
 
 ## Decision Log
@@ -229,6 +230,26 @@ Route list, recorded from the first line of `buildApp()`:
 114 routes: 63 school, 10 admin, 25 support copies, 4 support refusals, 8 sign-in, 2 webhook, 2 public
 67 ID inputs on school addresses: 28 in the path, 17 in the query, 22 in the body
 ```
+
+Security pass over the complete code (Step 3):
+
+| Rule | How it was checked | Result |
+| --- | --- | --- |
+| Tenant queries only in `withSchool`, `withPlatform` only for admins and schedulers | search, now a test; the cross-school test | holds; the admin sign-in and the nightly list of schools are the only other users |
+| One `PrismaClient`, no unsafe raw SQL | search, now a test | holds |
+| No migration drops protection | M9 has none; `schema-guard.test.ts` | holds |
+| `school_id` never from a request | cross-school test on every address | holds; admin routes name a school on purpose |
+| Payments change only by voiding, receipts are never overwritten | search; the trigger `payments_keep_history`; foreign keys refuse a delete | holds; one update, the void |
+| No outside call in a transaction | read all 22 calls to Meta, Expo, S3 and the PDF browser | holds; Sentry reports are sent after the transaction as well |
+| Money without floats | search | holds; one division, on whole paise |
+| No send past the WhatsApp gate | the only two `driver.send` calls | holds |
+| No money for trainers | cross-school test on every trainer address | holds |
+| New tables | M9 has none | – |
+| Settings in `.env.example`, no secret or real number in the repository | now a test over every tracked file | holds |
+
+Fixed in the pass: one shared address for all visitors behind Caddy, local files by default in production, no limit for one visitor who tries many logins, missing security headers, and answers that a browser could keep.
+
+`pnpm audit --prod` names six weaknesses. None is in code that the server runs for a user: `effect` and `mysql2` come with the Prisma command line, which only runs our own migrations. `unzipper` and `uuid` 8 come with `exceljs`. We only write Excel files and never open one. `minimatch` (twice) belongs to Expo's build tools. No compatible fixed version exists for any of them today, so nothing was forced.
 
 Packaging trial in a copy outside the repository:
 

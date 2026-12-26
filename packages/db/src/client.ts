@@ -1,4 +1,5 @@
 import { FORBIDDEN, TIMEOUT } from "@ds/shared/errors";
+import { SettingError } from "@ds/shared/settings";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { mapDatabaseError } from "./errors.js";
 import type { Prisma } from "./generated/prisma/client.js";
@@ -25,7 +26,7 @@ function clientFor(role: ConnectionRole): PrismaClient {
   const prefix = process.env.NODE_ENV === "test" ? "TEST_" : "";
   const variable = role === "user" ? `${prefix}DATABASE_URL` : `${prefix}DATABASE_ADMIN_URL`;
   const connectionString = process.env[variable];
-  if (!connectionString) throw new Error(`${variable} is required`);
+  if (!connectionString) throw new SettingError(variable);
 
   const adapter = new PrismaPg({
     connectionString,

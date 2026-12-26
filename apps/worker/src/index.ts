@@ -1,5 +1,6 @@
 import { disconnectDatabase } from "@ds/db";
 import { reportCrashes } from "@ds/integrations/monitoring";
+import { storageSettings } from "@ds/integrations/storage";
 import { closePdfBrowser } from "./documents.js";
 import { startHeartbeat } from "./heartbeat.js";
 import { log } from "./log.js";
@@ -22,6 +23,8 @@ async function main() {
     await disconnectDatabase();
   }
   try {
+    // Stop here rather than after the first receipt.
+    storageSettings();
     const { queue, worker } = await startHeartbeat();
     consumers.push(async () => {
       await worker.close();

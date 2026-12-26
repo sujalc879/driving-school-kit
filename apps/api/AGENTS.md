@@ -26,7 +26,8 @@ src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
 - Enqueue jobs after the transaction commits (use the `afterCommit` helper), never inside it.
 - Log only through `app.monitor`, with the fields in `@ds/integrations/monitoring`. Never log an address, a body or an error's text. Give an `AppError` with a 5xx status its `cause`, so that the log can say why.
 - Pagination: cursor-based (`?cursor=&limit=`, max 100).
-- Rate limits: login 5 / 15 min per normalized login identifier + IP; everything else 300 / min per user.
+- Rate limits: login 5 / 15 min per normalized login identifier + IP and 100 / 15 min per IP; everything else 300 / min per user. `src/plugins/proxy.ts` decides whose IP that is.
+- Read settings with `setting()` from `@ds/shared/settings`. It names a missing one in the log without its value. Production refuses to start without its choices.
 
 ## Auth
 

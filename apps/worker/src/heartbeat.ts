@@ -1,10 +1,10 @@
+import { setting } from "@ds/shared/settings";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import { queueWarning, runJob } from "./run-job.js";
 
 const heartbeat = "heartbeat";
 const payloadSchema = z.strictObject({});
-const envSchema = z.object({ REDIS_URL: z.url({ protocol: /^rediss?$/ }) });
 
 export async function registerHeartbeat(queue: Queue, every = 30_000) {
   await queue.upsertJobScheduler(
@@ -24,8 +24,8 @@ export async function registerHeartbeat(queue: Queue, every = 30_000) {
 }
 
 export async function startHeartbeat(queueName = heartbeat, every = 30_000) {
-  const { REDIS_URL } = envSchema.parse(process.env);
-  const connection = { url: REDIS_URL, connectTimeout: 2_000 };
+  const url = setting("REDIS_URL", z.url({ protocol: /^rediss?$/ }));
+  const connection = { url, connectTimeout: 2_000 };
   const queue = new Queue(queueName, {
     connection: {
       ...connection,

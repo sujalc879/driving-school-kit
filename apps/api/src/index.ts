@@ -1,5 +1,6 @@
 import { disconnectDatabase } from "@ds/db";
 import { monitor, reportCrashes } from "@ds/integrations/monitoring";
+import { setting } from "@ds/shared/settings";
 import { z } from "zod";
 import { bullJobs } from "./modules/admin/jobs/reader.js";
 import { watchQueues } from "./queue-watch.js";
@@ -8,12 +9,7 @@ import { buildApp } from "./server.js";
 const log = monitor("api");
 reportCrashes(log);
 
-const port = z.coerce
-  .number()
-  .int()
-  .min(1)
-  .max(65_535)
-  .parse(process.env.API_PORT ?? 4000);
+const port = setting("API_PORT", z.coerce.number().int().min(1).max(65_535).default(4000));
 const jobs = bullJobs();
 const app = buildApp({ monitor: log, jobs });
 const unwatch = watchQueues(jobs, log);
