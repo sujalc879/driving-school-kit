@@ -55,6 +55,22 @@ export function schoolDigest(schoolId: string): Promise<Record<string, string | 
   });
 }
 
+/** The ID of every row of one school, to prove that an answer has none of them. */
+export function schoolRowIds(schoolId: string): Promise<string[]> {
+  return withPlatform(async (tx) => {
+    const ids: string[] = [];
+    for (const table of tenantTables) {
+      // Both names come from the fixed list above.
+      const name = Prisma.raw(`public."${table}"`);
+      const key = Prisma.raw(table === "schools" ? "id" : "school_id");
+      const rows = await tx.$queryRaw<{ id: string | null }[]>`
+        SELECT to_jsonb(t)->>'id' AS id FROM ${name} t WHERE t.${key} = ${schoolId}::uuid`;
+      for (const { id } of rows) if (id) ids.push(id);
+    }
+    return ids;
+  });
+}
+
 export function makeSchool(tx: Tx, name: string) {
   return tx.school.create({ data: { name, receiptPrefix: "TEST" } });
 }

@@ -30,6 +30,7 @@ import { trainerRoutes } from "./modules/trainer/routes.js";
 import { type Publish, publisher } from "./plugins/after-commit.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
+import { recordEndpoints } from "./plugins/endpoints.js";
 import { installErrors } from "./plugins/errors.js";
 import { genReqId, installRequestLog } from "./plugins/request-log.js";
 import { installSchoolContext } from "./plugins/school-context.js";
@@ -59,6 +60,7 @@ export function buildApp(options: AppOptions = {}) {
   const whatsapp = whatsappServer();
 
   const app = Fastify({ genReqId });
+  recordEndpoints(app);
   installRequestLog(app, options.monitor ?? monitor("api"));
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);

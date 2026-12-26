@@ -20,7 +20,7 @@ WhatsApp and push stay simulated everywhere, also on the test server.
 - [x] (2026-12-27 03:20 IST) Tried the risky parts outside the repository (see Surprises and Artifacts). Wrote this plan. No code changed.
 - [x] (2026-12-27 03:58 IST) The product owner approved this plan with all six recommendations.
 - [x] (2026-12-27 04:18 IST) Step 1. Added `packages/shared/src/error-report.ts`, `packages/integrations/src/monitoring/`, `apps/api/src/plugins/request-log.ts`, `apps/api/src/queue-watch.ts` and `apps/worker/src/{log,run-job}.ts`, and installed `@sentry/node` 11.29.0. Every 503 and every failed job now carries its real cause into the log. Both programs report a crash and close the database when they stop. All 502 tests pass. 21 of 21 deliberate faults fail a test. Two first went unnoticed and led to stronger tests.
-- [ ] Step 2. The cross-school test from the route list.
+- [x] (2026-12-27 04:38 IST) Step 2. Added `apps/api/src/plugins/endpoints.ts` and `apps/api/src/cross-school/`. The test compares its list with the router's own tree, tries all 114 routes with about 1,500 requests in 13 seconds, and found no leak. It also enforces that trainers never see money. Thirteen broken addresses are reported by name. 7 of 7 deliberate faults in the real API fail it, among them a new address in `buildApp()`, a new one inside a feature, an open one and a new ID in an old contract. All 504 tests pass.
 - [ ] Step 3. Security pass and its fixes.
 - [ ] Step 4. Error reports from the app.
 - [ ] Step 5. Production images, and a rehearsal on one computer.
@@ -47,6 +47,7 @@ Each of these was seen in this session, not assumed.
 - **Six known weaknesses in packages, none in code that we run on the server.** `effect` and `mysql2` belong to the Prisma command line, `unzipper` and `uuid` to parts of exceljs that we don't call, and `minimatch` (twice) to Expo's build tools. Step 3 confirms this and updates what can be updated.
 - **Sentry's package collects a lot by default.** Version 11 sends user info, cookies, headers, bodies, search parameters, database values and local variables unless told otherwise. We never hand it an error, a request or a query, load none of its collectors, switch each kind off, and drop every report that isn't ours. Its strict type stops our build when a new version collects one more thing.
 - **An outage could use up the month's reports.** Every failed request would send one. The same problem is now sent once in ten minutes. The log still has every line.
+- **Two lists of students continue after a position.** They ask for IDs greater than the cursor, so a random unknown ID can give another page than another school's ID, although nothing leaks. The cross-school test therefore compares with the direct neighbour of the foreign ID.
 - **The baseline failure was the container.** The project's Playwright 1.66.1 looks for browser build 1260 and this container has 1243. Links in `~/.cache/ms-playwright` fixed it. Nothing in the repository was wrong.
 
 ## Decision Log
