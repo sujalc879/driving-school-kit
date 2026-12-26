@@ -9,6 +9,8 @@ export type Tx = Prisma.TransactionClient;
 export type TransactionOptions = {
   isolationLevel?: "RepeatableRead";
   timeoutMs?: number;
+  /** PostgreSQL itself refuses every write and row lock in this transaction. */
+  readOnly?: boolean;
   /** A static operation name for diagnostics, such as "fees.report". */
   operation?: string;
 };
@@ -74,6 +76,7 @@ export function withSchool<T>(
     "withSchool",
     async (tx) => {
       await tx.$queryRaw`SELECT set_config('app.school_id', ${schoolId.toLowerCase()}, true)`;
+      if (options?.readOnly) await tx.$executeRaw`SET TRANSACTION READ ONLY`;
       return fn(tx);
     },
     options,

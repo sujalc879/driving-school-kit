@@ -677,6 +677,8 @@ model Message {
   @@index([schoolId, studentId, createdAt])
   @@index([schoolId, status, sendAfter])
   @@index([schoolId, relatedType, relatedId])
+  @@index([schoolId, createdAt, id])
+  @@index([createdAt, id])
   @@map("messages")
 }
 
@@ -697,6 +699,7 @@ model AuditLog {
 
   @@unique([schoolId, id])
   @@index([schoolId, at])
+  @@index([at, id])
   @@index([schoolId, entity, entityId])
   @@map("audit_log")
 }
@@ -730,6 +733,10 @@ model PushEvent {
   status      String    @default("pending")
   claimedAt   DateTime? @map("claimed_at") @db.Timestamptz(6)
   recordedAt  DateTime? @map("recorded_at") @db.Timestamptz(6)
+  /// A short code for why nobody was told. Never Expo's own text, which can quote a token.
+  reason      String?
+  /// Expo's ticket numbers, `[{ deviceId, ticket }]`, until their receipts are read.
+  tickets     Json?
   recipient   User      @relation(fields: [schoolId, recipientId], references: [schoolId, id], onDelete: Restrict)
   source      AuditLog  @relation(fields: [schoolId, sourceId], references: [schoolId, id], onDelete: Restrict)
 

@@ -7,6 +7,7 @@ export {
   withPlatform,
   withSchool,
 } from "./client.js";
+export { releaseDeviceToken } from "./devices.js";
 export { DatabaseError, isClientRequestConflict, mapDatabaseError } from "./errors.js";
 export { feeReport, reportDocument } from "./fee-reports.js";
 export { commitments, freeSlots, type SlotQuery } from "./free-slots.js";
@@ -23,6 +24,7 @@ export type {
   MessageStatus,
   Payment,
   Prisma,
+  PushEvent,
   ReceiptCounter,
   ReceiptFile,
   ReportExport,

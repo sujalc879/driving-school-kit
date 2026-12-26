@@ -18,8 +18,9 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - [x] (2026-12-26 19:50 IST) Read `AGENTS.md` and the package instructions, the M8 section of the build guide, `docs/PLANS.md`, the architecture, the decisions and the M7 outcomes. Created and pushed `m8-push-subscriptions-admin` from `main` at `c5eba85`.
 - [x] (2026-12-26 19:50 IST) Baseline `pnpm verify` passes with 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. The first run failed only because this container has another browser build (see Surprises).
 - [x] (2026-12-26 19:53 IST) Checked the support view and the phone handover outside the repository (see Artifacts). Wrote this plan. No code changed.
-- [ ] The product owner approves this plan and answers the open decisions.
-- [ ] Step 1. Database, contracts and the read-only transaction.
+- [x] (2026-12-26 20:09 IST) The product owner approved this plan with the recommended answers to all four open decisions.
+- [x] (2026-12-26 20:14 IST) Step 1, database part. Added migration `20261226144226_m8_push_admin`, the `readOnly` option of `withSchool`, `releaseDeviceToken` in `packages/db/src/devices.ts` and `packages/db/test/push.test.ts`. Removed an unrelated `working_days` default that Prisma generated. All 87 DB tests and the DB type check pass.
+- [ ] Step 1, remaining: run `pnpm verify` for the whole repository. The product owner paused the work here.
 - [ ] Step 2. Push delivery in the worker.
 - [ ] Step 3. Register a phone, in the API and the app.
 - [ ] Step 4. Subscription expiry and the read-only banner.
@@ -43,30 +44,26 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 
 ## Decision Log
 
-- **Decision: a push says who and when, never money.** Trainer texts use the student's name, class date and time, as Flow A shows ("New student: Ravi, daily 7:00 AM from 8 Dec"). No push has a phone number, a cancel reason, a fee or a balance. The code that builds a trainer's text does not read money columns. Rationale: AGENTS.md rule 8 and Architecture "Push". Date: 2026-12-26. *Needs approval, because names will pass through Expo, Google and Apple.*
+- **Decision: a push says who and when, never money.** Trainer texts use the student's name, class date and time, as Flow A shows ("New student: Ravi, daily 7:00 AM from 8 Dec"). No push has a phone number, a cancel reason, a fee or a balance. The code that builds a trainer's text does not read money columns. Rationale: AGENTS.md rule 8 and Architecture "Push". Approved by the product owner, who knows that names pass through Expo, Google and Apple. Date: 2026-12-26.
 - **Decision: one phone belongs to one signed-in user.** The token is tied to the login session. Signing out, a password change or a deactivation removes it, as today. If the same phone signs in elsewhere, the new sign-in takes the token over. Pushes go only to sessions that are still valid. Rationale: a phone must never show another school's news. Date: 2026-12-26.
 - **Decision: a push is sent at least once.** If the worker stops after Expo accepted a push, it sends it again with the same tag, and the phone replaces the first one. Rationale: a repeated notice is harmless and a lost one is not. This differs from WhatsApp, where a repeat costs money and annoys a student. Date: 2026-12-26.
 - **Decision: pushes get their own queue.** `push.send` moves from `classroom` to `push`, with five jobs at a time. Date: 2026-12-26.
 - **Decision: keep Expo's ticket numbers on the event row.** Expo reports dead phones and wrong credentials about 15 minutes later. A job every 15 minutes reads the reports for the saved tickets and then erases the tickets. A new table is not needed. Date: 2026-12-26.
 - **Decision: the support view is a set of admin routes, not an owner login.** For every owner route that reads, the API adds the same route under `/v1/admin/support/:viewId/owner/…`. The admin uses their own signed-in session with its authenticator check. No owner token is ever created. Routes that write are not copied, so there is nothing to call. Rationale: read-only by construction, and `withPlatform()` stays inside `/v1/admin/*` as rule 1 demands. Date: 2026-12-26.
 - **Decision: the database refuses writes as well.** Every support view request runs in a `READ ONLY` transaction. A future read route that writes by mistake fails instead of changing a school. Date: 2026-12-26.
-- **Decision: the audit entry is the permission.** Starting a support view writes an audit entry with the admin, the school, the reason and the time. Each request looks that entry up. No entry means no access. It ends after 30 minutes, when the admin leaves or when their session ends. Rationale: a view can't exist without a record, and no extra table is needed. Lesson ticks already use audit rows this way (ADR-024). Date: 2026-12-26. *Needs approval.*
+- **Decision: the audit entry is the permission.** Starting a support view writes an audit entry with the admin, the school, the reason and the time. Each request looks that entry up. No entry means no access. It ends after 30 minutes, when the admin leaves or when their session ends. Rationale: a view can't exist without a record, and no extra table is needed. Lesson ticks already use audit rows this way (ADR-024). Approved by the product owner. Date: 2026-12-26.
 - **Decision: a page about one school runs in `withSchool`, even for an admin.** Row security then limits every query to that school. Only lists across schools use `withPlatform`, and those select named columns. Rationale: existing helpers such as `whatsappState` have no school filter of their own. Date: 2026-12-26.
 - **Decision: the cross-school message log hides the student.** It shows the school, time, message type, status, reason and attempt. It has no name, phone, text or amount. Support opens the school when it needs more. Rationale: collect and show only what is needed (DPDP). Date: 2026-12-26.
-- **Decision: failed jobs are view-only.** The list shows the job type, school, record ID, tries and time, read from Redis. There is no retry button. Rationale: the record behind a job already says `failed`, so running the job again would do nothing, and a WhatsApp send must never be repeated blindly (ADR-029). Date: 2026-12-26. *Needs approval.*
+- **Decision: failed jobs are view-only.** The list shows the job type, school, record ID, tries and time, read from Redis. There is no retry button. Rationale: the record behind a job already says `failed`, so running the job again would do nothing, and a WhatsApp send must never be repeated blindly (ADR-029). Approved by the product owner. Date: 2026-12-26.
 - **Decision: the expiry job only records what is already true.** Writes are blocked at the cutoff by the check on every request. The job changes `trial` or `active` to `expired`, writes an audit entry and leaves suspended schools alone. A late or repeated run is harmless. Date: 2026-12-26.
 - **Decision: template wording stays in code.** Admin shows the five definitions and their status in every school. Changing the wording needs a new version and Meta's approval (Architecture "WhatsApp design"). Date: 2026-12-26.
 - **Decision: M8 does not change how WhatsApp connects or sends.** M8 reuses two read helpers from `apps/api/src/modules/owner/whatsapp/`. It moves and renames no M7 file, because fixes from `m7-meta-test` may land in them. Date: 2026-12-26.
 - **Decision: a small `app.config.ts` now, the rest in M10.** It reads the Expo project ID, app IDs and the Firebase file path from the environment. Without them the app works as before and says that this build can't receive notifications. No `eas.json` and no `expo-dev-client`: a local debug build is enough for the phone test, and `expo-dev-client` would change how the Mac opens Expo Go. Date: 2026-12-26.
 - **Decision: owner alerts go out at any hour.** Phones have their own night mode. Date: 2026-12-26.
 
-**Open for the product owner**
-
-1. May a trainer's push show the student's name? Recommended: yes, as the architecture says.
-2. Support view: the admin types a short reason, it ends after 30 minutes, and it shows everything the owner sees, including fees and phone numbers. Recommended: yes.
-3. Failed jobs: view only, no retry button in M8. Recommended: yes.
-4. The banner of an expired school says "Contact us to renew". Recommended: add an optional contact setting that stays blank in the public repository.
-5. Only before the phone test: the Android app ID, for example `in.example.drivingschool`. It can't change after the first Play Store upload.
+- **Decision: the banner of an expired school says "Contact us to renew".** An optional `EXPO_PUBLIC_SUPPORT_CONTACT` adds a contact. It stays blank in the public repository. Approved by the product owner. Date: 2026-12-26.
+- **Decision: contracts and error codes are added in the step that first uses them**, not all in Step 1. Rationale: each step stays small and nothing is unused. Date: 2026-12-26.
+- **Still open, only before the phone test:** the Android app ID, for example `in.example.drivingschool`. It can't change after the first Play Store upload.
 
 ## Outcomes & Retrospective
 
@@ -266,6 +263,6 @@ Admin routes name a school in the path or query because an admin belongs to none
 
 **Jobs:** queue `push` with `push.send` and `push.receipts` (every 15 minutes); `subscription.expire` (19:15 UTC, 00:45 IST).
 
-**Environment.** Existing: `PUSH_DRIVER` (`fake` or `expo`) and `EXPO_ACCESS_TOKEN` (optional, worker only). New and blank by default: `EAS_PROJECT_ID`, `ANDROID_PACKAGE`, `IOS_BUNDLE_ID`, `GOOGLE_SERVICES_JSON` and, if approved, `EXPO_PUBLIC_SUPPORT_CONTACT`. `google-services.json` goes into `.gitignore`.
+**Environment.** Existing: `PUSH_DRIVER` (`fake` or `expo`) and `EXPO_ACCESS_TOKEN` (optional, worker only). New and blank by default: `EAS_PROJECT_ID`, `ANDROID_PACKAGE`, `IOS_BUNDLE_ID`, `GOOGLE_SERVICES_JSON` and `EXPO_PUBLIC_SUPPORT_CONTACT`. `google-services.json` goes into `.gitignore`.
 
 **Dependencies.** Both are already on the approved list in `docs/DECISIONS.md`: `expo-server-sdk` (used by the worker through `@ds/integrations`) and `expo-notifications` (installed with `npx expo install`). No other package is needed.

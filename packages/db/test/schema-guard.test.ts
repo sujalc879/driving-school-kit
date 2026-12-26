@@ -88,6 +88,7 @@ it("grants runtime access only through the scoped tenant and platform policies",
     const expected = ["tenant_isolation", "platform_access"];
     if (table === "users") expected.push("auth_lookup_user");
     if (table === "whatsapp_accounts") expected.push("whatsapp_lookup_account");
+    if (table === "device_tokens") expected.push("device_handover_read", "device_handover_delete");
     expect(policies.map((p) => p.policyname).sort(), table).toEqual(expected.sort());
     const tenant = policies.find((p) => p.policyname === "tenant_isolation");
     expect(tenant, table).toMatchObject({ roles: ["app_user"], cmd: "ALL" });
@@ -113,9 +114,19 @@ it("grants runtime access only through the scoped tenant and platform policies",
     cmd: "SELECT",
     qual: expect.stringContaining("app.whatsapp_lookup_phone"),
   });
+  for (const [policyname, cmd] of [
+    ["device_handover_read", "SELECT"],
+    ["device_handover_delete", "DELETE"],
+  ])
+    expect(rows.find((p) => p.policyname === policyname)).toMatchObject({
+      tablename: "device_tokens",
+      roles: ["app_owner"],
+      cmd,
+      qual: expect.stringContaining("app.device_handover_token"),
+    });
 });
 
-it("keeps runtime roles unprivileged and restricts both lookups to the application", async () => {
+it("keeps runtime roles unprivileged and restricts every special function to the application", async () => {
   const roles = await db.query(`
     SELECT rolname AS name, rolsuper AS superuser, rolbypassrls AS bypass
     FROM pg_roles WHERE rolname IN ('app_user','app_admin','app_owner') ORDER BY rolname
@@ -139,7 +150,11 @@ it("keeps runtime roles unprivileged and restricts both lookups to the applicati
     user_history: false,
     admin_history: false,
   });
-  for (const signature of ["public.auth_find_user(text)", "public.whatsapp_find_school(text)"]) {
+  for (const signature of [
+    "public.auth_find_user(text)",
+    "public.whatsapp_find_school(text)",
+    "public.device_token_release(text)",
+  ]) {
     const lookup = await db.query(
       `
     SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS settings,
@@ -166,9 +181,16 @@ it("keeps runtime roles unprivileged and restricts both lookups to the applicati
     await db.query("SELECT id FROM public.auth_find_user($1)", ["owner1@example.test"]);
     await db.query("SELECT set_config('app.whatsapp_lookup_phone', 'prior-phone', true)");
     await db.query("SELECT public.whatsapp_find_school($1)", ["phone-unknown"]);
+    await db.query("SELECT set_config('app.device_handover_token', 'prior-token', true)");
+    await db.query("SELECT public.device_token_release($1)", ["token-unknown"]);
     const restored = await db.query(`SELECT current_setting('app.auth_lookup_login') AS login,
-      current_setting('app.whatsapp_lookup_phone') AS phone`);
-    expect(restored.rows[0]).toEqual({ login: "prior@example.test", phone: "prior-phone" });
+      current_setting('app.whatsapp_lookup_phone') AS phone,
+      current_setting('app.device_handover_token') AS token`);
+    expect(restored.rows[0]).toEqual({
+      login: "prior@example.test",
+      phone: "prior-phone",
+      token: "prior-token",
+    });
   } finally {
     await db.query("ROLLBACK");
   }
@@ -273,6 +295,12 @@ it("retains the trainer exclusion and every partial unique index", async () => {
       },
     ]),
   );
+  const open = await db.query(
+    "SELECT pg_get_indexdef('public.push_events_open_tickets_idx'::regclass) AS definition",
+  );
+  expect(open.rows[0]?.definition).toContain(
+    "(school_id, recorded_at) WHERE (tickets IS NOT NULL)",
+  );
 });
 
 it("retains the validated business checks and active history and scope triggers", async () => {
@@ -303,6 +331,8 @@ it("retains the validated business checks and active history and scope triggers"
       "report_exports_claim_check",
       "report_exports_file_check",
       "push_events_kind_check",
+      "push_events_reason_check",
+      "push_events_tickets_check",
       "messages_outbound_key_check",
       "messages_claim_check",
       "messages_uncertain_check",
