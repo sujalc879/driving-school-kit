@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { errorMessage } from "../api/client";
+import { reportError } from "../monitoring/report";
 
 export const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: "#f6f8f5" },
@@ -193,6 +194,7 @@ export function useAction() {
       await action();
     } catch (err) {
       setError(errorMessage(err));
+      reportError("action_failed", err);
     } finally {
       lock.pending = false;
       setPending(false);
