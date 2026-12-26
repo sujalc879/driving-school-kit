@@ -28,7 +28,7 @@ src/lib/format.ts          re-exports formatINR, formatDate, formatTime from @ds
 - **Tick + Undo:** after a successful tick, show a 60 s Undo bar. Undo calls `DELETE /v1/trainer/ticks/:id`.
 - **Calling:** `Linking.openURL('tel:' + phone)`.
 - **Files:** receipts and exports open through `expo-sharing` on native, and as a download link on the web.
-- **Push:** `expo-notifications`. Register after login, send the token to `POST /v1/devices`, and delete it on logout. Ask for permission with an explanation screen first.
+- **Push:** `src/push/`, native only. Screens import `src/push`, which is empty on the web. Only `device.ts` touches `expo-notifications`, and it loads the module only outside Expo Go and with an Expo project ID. Explain first, then let the phone ask. Register again at each start with `POST /v1/devices`; signing out removes the token on the server. A push carries only its kind, and `screen.ts` decides where a tap leads.
 - **Accessibility and sunlight:** minimum touch target 48 px, body text ≥ 16 px, WCAG AA contrast, no meaning carried by colour alone.
 - **WhatsApp connect (owner):** the web page loads Meta's JS SDK and runs Embedded Signup. On native, the Settings button opens that web page in the browser (`expo-web-browser`).
 - Keep screens thin. Logic and formatting belong in hooks and `@ds/shared`.

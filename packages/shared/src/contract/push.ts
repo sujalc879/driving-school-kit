@@ -13,6 +13,13 @@ export const pushKindSchema = z.enum([
 export const pushDataSchema = z.object({ kind: pushKindSchema });
 /** Android shows a push only in a channel that the app created under this name. */
 export const pushChannel = "school-updates";
+/** Expo spells its tokens in two ways. The part in brackets is opaque. */
+export const registerDeviceSchema = z.strictObject({
+  expoPushToken: z
+    .string()
+    .max(256)
+    .regex(/^Expo(nent)?PushToken\[[^\s[\]]+\]$/),
+});
 export const pushJobSchema = z.strictObject({ schoolId: z.uuid(), eventId: z.uuid() });
 export type PushKind = z.infer<typeof pushKindSchema>;
 export type PushJob = z.infer<typeof pushJobSchema>;

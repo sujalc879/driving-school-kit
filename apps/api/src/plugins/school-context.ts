@@ -13,6 +13,8 @@ declare module "fastify" {
   }
   interface FastifyContextConfig {
     allowReadOnlyExport?: true;
+    /** Part of being signed in, like a session. It changes no school record. */
+    allowReadOnlySchool?: true;
   }
 }
 
@@ -31,6 +33,7 @@ function isSchoolWrite(request: FastifyRequest): boolean {
     !!request.session?.schoolId &&
     !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
     !config.authFlow &&
+    !config.allowReadOnlySchool &&
     !isExport(request)
   );
 }

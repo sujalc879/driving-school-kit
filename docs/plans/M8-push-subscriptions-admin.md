@@ -22,7 +22,7 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - [x] (2026-12-26 20:14 IST) Step 1, database part. Added migration `20261226144226_m8_push_admin`, the `readOnly` option of `withSchool`, `releaseDeviceToken` in `packages/db/src/devices.ts` and `packages/db/test/push.test.ts`. Removed an unrelated `working_days` default that Prisma generated. All 87 DB tests and the DB type check pass.
 - [x] (2026-12-27 01:01 IST) Step 1, rest. The full verify passes with 423 tests.
 - [x] (2026-12-27 01:01 IST) Step 2. Split `packages/integrations/src/push/` into types, the fake and the Expo driver, and installed `expo-server-sdk` 8.1.0. Moved push out of `apps/worker/src/schedule.ts` into `apps/worker/src/push/{content,deliver,receipts,recover,queue}.ts` with its own queue. `templateLabel` moved to `@ds/shared`, so the worker and the app use the same names. Lint, type checks and 441 tests pass: 29 shared, 30 integrations, 59 app, 87 DB, 102 API and 134 worker. 16 of 16 deliberate faults fail a named test. One first went unnoticed because a database check also stops it, which led to a stronger test.
-- [ ] Step 3. Register a phone, in the API and the app.
+- [x] (2026-12-27 01:09 IST) Step 3. Added `apps/api/src/modules/devices/`, `apps/app/src/push/`, the card on Home and Today, the switch in Settings and on Today, `apps/app/app.config.ts` and ADR-030. Installed `expo-notifications` 58.1.12 with the version list that ships with SDK 58, because Expo's version server can't be reached from the cloud container. The web and Android bundles build, and the web one contains no push code. 14 of 14 deliberate faults fail a named test. One first went unnoticed and led to a stronger test.
 - [ ] Step 4. Subscription expiry and the read-only banner.
 - [ ] Step 5. Admin reads: school detail, messages, failed jobs, templates and audit log.
 - [ ] Step 6. The support view on the server.
@@ -40,6 +40,7 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - **One owner read takes a row lock.** `paymentHistory` in `apps/api/src/modules/owner/payments/queries.ts` uses `SELECT … FOR SHARE`. PostgreSQL refuses that in a read-only transaction, so this page would fail in the support view.
 - **Pushes share a queue that runs one job at a time.** The nightly schedule uses the same `classroom` queue. A slow answer from Expo would hold up the schedule, and the schedule would hold up pushes.
 - **Installed apps reject unknown fields.** Response contracts are strict objects. New data for owners needs a new endpoint, not a new field on an old one.
+- **A tap on a push can arrive before the person's screens exist.** Sign-in replaces the first screen, so an early step would be lost. The app waits until the owner or trainer screens are open and then goes to the right one.
 - **The first baseline run failed in this container.** Three PDF tests looked for a browser build that is not installed here. A link outside the repository to the installed build fixed it. Nothing in the repository was wrong.
 
 ## Decision Log

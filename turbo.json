@@ -5,7 +5,13 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "env": ["EXPO_PUBLIC_API_URL"]
+      "env": [
+        "EXPO_PUBLIC_API_URL",
+        "EAS_PROJECT_ID",
+        "ANDROID_PACKAGE",
+        "IOS_BUNDLE_ID",
+        "GOOGLE_SERVICES_JSON"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],
@@ -37,7 +43,11 @@
         "CLOCK_OVERRIDE",
         "TERM",
         "CI",
-        "EXPO_OFFLINE"
+        "EXPO_OFFLINE",
+        "EAS_PROJECT_ID",
+        "ANDROID_PACKAGE",
+        "IOS_BUNDLE_ID",
+        "GOOGLE_SERVICES_JSON"
       ]
     },
     "@ds/api#dev": {

@@ -12,6 +12,7 @@ import { Attention } from "../../src/owner/attention";
 import { OwnerNavigation } from "../../src/owner/navigation";
 import { State, ui } from "../../src/owner/ui";
 import { WhatsappSummary } from "../../src/owner/whatsapp/summary";
+import { NotificationCard } from "../../src/push";
 import { Button, Field, Notice, Page, styles, useAction } from "../../src/ui/forms";
 
 function NameForm({ profile, close }: { profile: SchoolProfile; close: () => void }) {
@@ -75,6 +76,7 @@ export default function Home() {
         <>
           <Text style={styles.heading}>{school.data.name}</Text>
           {school.data.readOnly && <Notice message="This school is read-only" />}
+          <NotificationCard />
           <CollectionTiles query={collections} />
           <WhatsappSummary readOnly={school.data.readOnly} />
           <Attention readOnly={school.data.readOnly} />

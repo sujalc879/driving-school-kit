@@ -10,6 +10,7 @@ import { registerAdminAuthRoutes } from "./modules/admin/auth/routes.js";
 import { adminSchoolsRoutes } from "./modules/admin/schools/routes.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { classActionRoutes } from "./modules/class-actions/routes.js";
+import { deviceRoutes } from "./modules/devices/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { admissionsRoutes } from "./modules/owner/admissions/routes.js";
 import { coursesRoutes } from "./modules/owner/courses/routes.js";
@@ -71,6 +72,7 @@ export function buildApp(options: { publish?: Publish } = {}) {
   app.register(registerAuthRoutes);
   app.register(registerAdminAuthRoutes);
   app.register(adminSchoolsRoutes);
+  app.register(deviceRoutes);
   app.register(ownerSchoolProfileRoutes);
   app.register(admissionsRoutes);
   app.register(paymentRoutes);

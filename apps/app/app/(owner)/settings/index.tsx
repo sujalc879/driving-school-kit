@@ -13,6 +13,7 @@ import { Image, Text, View } from "react-native";
 import { useOwner, useSettings, useWrite } from "../../../src/api/hooks/owner";
 import { Holidays } from "../../../src/owner/holidays";
 import { Choice, OwnerPage, State } from "../../../src/owner/ui";
+import { NotificationSetting } from "../../../src/push";
 import { Button, Field, Notice, styles } from "../../../src/ui/forms";
 export default function SettingsPage() {
   const { data } = useSettings();
@@ -22,6 +23,7 @@ export default function SettingsPage() {
         <>
           <School settings={data} />
           <Whatsapp />
+          <NotificationSetting />
           <Logo visible={data.hasLogo} />
           <Holidays today={data.today} />
         </>

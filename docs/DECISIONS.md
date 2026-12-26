@@ -254,6 +254,26 @@ The product owner accepted ADR-009. We are the Tech Provider ourselves. Each sch
 
 **Revisit if:** Meta offers an idempotency key for sends, or M8 needs a managed way to resolve uncertain or conflicting records.
 
+## ADR-030 · Send pushes from an outbox to the phone's current user
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved the M8 plan, including student names in a trainer's push. ADR-007 chose the Expo push service. This entry adds how we use it.
+
+**Outbox.** A push event is saved with its change and sent after the commit by its own queue, so a slow answer never holds up the nightly schedule. The worker checks the recipient again just before sending: still active, still the student's trainer, not the person who made the change, and the school can still be used.
+
+**Content.** A push passes through Expo, Google and Apple and can show on a locked screen. A trainer sees the student's name, date and time. An owner sees what needs attention. Nobody sees an amount, a phone number or a reason. A former trainer learns only that the schedule changed. The payload carries the kind of push, and the app picks the screen.
+
+**Phones.** A token belongs to one sign-in. Signing out, a password change, a reset or a deactivation removes it, and a sign-in that ended gets nothing even if its row remains. When someone else signs in on the phone, the new sign-in takes the token over. The old row can sit in a school that RLS hides, so `device_token_release(text)` removes exactly that token. It follows ADR-020, only `app_user` may run it, and it returns nothing, so nobody learns that another school had the phone.
+
+**Delivery.** Send at least once. If a worker stops after Expo accepted a push, the next one repeats it with the same tag, and the phone shows it once. WhatsApp is the opposite (ADR-029), because a repeated message costs money and reaches a student. An outage is tried three times. A refusal is final and goes to the failed jobs. Expo reports dead phones and wrong credentials later, so the tickets stay on the event until a check every 15 minutes has read their receipts, for at most a day.
+
+**Expo's text.** Error messages can quote a phone's token. Keep only a short code. Give up waiting after ten seconds, because `expo-server-sdk` has no limit of its own.
+
+**Builds.** Expo Go can't receive pushes on Android. The app loads the notification module only in an installed build that has an Expo project ID. Identifiers come from the environment through `app.config.ts`.
+
+**Revisit if:** browsers need notifications, owners ask for quiet hours, or a school objects to names in a push.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

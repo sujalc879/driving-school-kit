@@ -6,6 +6,7 @@ import { useClassActions } from "../../src/api/hooks/class-actions";
 import { useToday } from "../../src/api/hooks/trainer";
 import { AccountActions } from "../../src/auth/account-actions";
 import { More, State } from "../../src/owner/ui";
+import { NotificationCard, NotificationSetting } from "../../src/push";
 import { Call, look, Progress } from "../../src/trainer/common";
 import { Button, Notice, Page, styles } from "../../src/ui/forms";
 
@@ -72,6 +73,7 @@ export default function Today() {
         />
       </View>
       {rows.first?.readOnly && <Notice message="This school is read-only" />}
+      <NotificationCard />
       <State query={rows} empty="No classes today." />
       {!rows.error &&
         rows.data?.map((item) => (
@@ -84,6 +86,7 @@ export default function Today() {
         disabled={rows.isFetching}
         onPress={() => void rows.refetch()}
       />
+      <NotificationSetting />
       <AccountActions />
     </Page>
   );
