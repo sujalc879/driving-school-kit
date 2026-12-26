@@ -17,7 +17,8 @@ src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
 - Routes declare `config: { roles: ['owner'] }` (or `trainer`, `admin`). The auth plugin rejects any other role with 403. The public health probe, preflights, and credential-exchange handlers have their own entry requirements. Mark each auth exchange explicitly and validate the password, challenge, refresh credential or authenticated session it requires. Future public webhooks must verify their signatures.
 - Validate params, query and body with the Zod schema from `@ds/shared/contract`, and serialise responses with it too. That way trainer responses physically can't include fee fields.
 - Tenant data goes through `req.withSchool(tx => service.fn(tx, …))`. Admin routes live under `/v1/admin/*` and may use `withPlatform`.
-- Expired or suspended schools: a plugin blocks every non-GET request with `SCHOOL_READ_ONLY` (403), except auth and export requests.
+- Expired or suspended schools: a plugin blocks every non-GET request with `SCHOOL_READ_ONLY` (403), except auth, export and phone registration requests.
+- Every owner GET route also gets a read-only copy for the admin's support view (`src/plugins/support-view.ts`). Its handler must use `req.withSchool` and must not write or lock rows. Add a sample address to `src/modules/admin/support/support.test.ts` when you add a route.
 - Creates that the app may retry (admission, payment) require a `clientRequestId` in the body. If that ID already exists, return the stored result with 200 instead of 201.
 - Enqueue jobs after the transaction commits (use the `afterCommit` helper), never inside it.
 - Pagination: cursor-based (`?cursor=&limit=`, max 100).

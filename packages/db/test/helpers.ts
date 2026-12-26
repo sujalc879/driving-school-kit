@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { templateNameSchema } from "@ds/shared/contract";
 import { Pool } from "pg";
-import type { Prisma } from "../src/generated/prisma/client.js";
-import { type Tx, withSchool } from "../src/index.js";
+import { Prisma } from "../src/generated/prisma/client.js";
+import { type Tx, withPlatform, withSchool } from "../src/index.js";
 import { tenantTables } from "./tables.js";
 
+export { tenantTables } from "./tables.js";
 export { withSchool as asSchool };
 
 export function makeReportExport(tx: Tx, schoolId: string, requestedBy: string) {
@@ -35,6 +36,23 @@ export async function resetTestDb(): Promise<void> {
   } finally {
     await pool.end();
   }
+}
+
+/** A digest of every row of one school, to prove that a request changed nothing. */
+export function schoolDigest(schoolId: string): Promise<Record<string, string | null>> {
+  return withPlatform(async (tx) => {
+    const digests: Record<string, string | null> = {};
+    for (const table of tenantTables) {
+      // Both names come from the fixed list above.
+      const name = Prisma.raw(`public."${table}"`);
+      const key = Prisma.raw(table === "schools" ? "id" : "school_id");
+      const [row] = await tx.$queryRaw<{ digest: string | null }[]>`
+        SELECT md5(string_agg(t::text, ',' ORDER BY t::text)) AS digest
+        FROM ${name} t WHERE t.${key} = ${schoolId}::uuid`;
+      digests[table] = row?.digest ?? null;
+    }
+    return digests;
+  });
 }
 
 export function makeSchool(tx: Tx, name: string) {

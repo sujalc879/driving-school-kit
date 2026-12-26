@@ -80,6 +80,7 @@ export type SignedIn = z.infer<typeof signedInSchema>;
 export const permissions = {
   manageSchools: ["admin"],
   viewPlatform: ["admin"],
+  supportView: ["admin"],
   manageSchoolProfile: ["owner"],
   viewFeeReports: ["owner"],
   managePayments: ["owner"],

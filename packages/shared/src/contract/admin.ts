@@ -151,6 +151,17 @@ export const auditPageSchema = z.strictObject({
   nextCursor: z.uuid().nullable(),
 });
 
+export const startSupportSchema = z.strictObject({
+  reason: z.string().trim().min(5, "Say why you need to look").max(200),
+});
+export const supportParamsSchema = z.strictObject({ viewId: z.uuid() });
+export const supportViewSchema = z.strictObject({
+  id: z.uuid(),
+  schoolName: z.string(),
+  expiresAt: time,
+});
+
+export type SupportView = z.infer<typeof supportViewSchema>;
 export type SchoolDetail = z.infer<typeof schoolDetailSchema>;
 export type SchoolUsage = z.infer<typeof schoolUsageSchema>;
 export type MessageFilter = z.infer<typeof messageFilterSchema>;

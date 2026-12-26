@@ -274,6 +274,22 @@ The product owner approved the M8 plan, including student names in a trainer's p
 
 **Revisit if:** browsers need notifications, owners ask for quiet hours, or a school objects to names in a push.
 
+## ADR-031 · Let an admin look at a school without any way to change it
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved the rules: a reason, 30 minutes, and everything the owner sees.
+
+**No owner login.** An admin never receives an owner's session or token. They keep their own sign-in with its authenticator check. While the API starts, it registers a second, read-only address for every owner route that reads: `/v1/admin/support/:viewId/owner/…`. It runs the same handler, so support sees what the owner sees, and new screens are included without extra work. `withPlatform()` stays inside `/v1/admin/*`.
+
+**No way to write.** Routes that write are not copied. Any other method there answers `SUPPORT_READ_ONLY`. Each request also runs in a `READ ONLY` transaction, so PostgreSQL refuses a write or row lock in case a read route ever contains one. A read that needs two matching queries uses a repeatable-read snapshot instead of a lock. Answers say `readOnly: true`, which switches the buttons off.
+
+**The audit entry is the permission.** Opening a view writes the admin, the school, the reason and the time to the audit log. Every request looks that entry up, so there is no view without a record. It counts only for that admin and that sign-in, for 30 minutes, until an end entry exists. No new table is needed. Lesson ticks already work this way (ADR-024).
+
+**Exports.** An admin can't request an export or download one that the owner asked for.
+
+**Revisit if:** support staff need different rights, owners should see who looked at their school, or audit entries are pruned within an hour.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

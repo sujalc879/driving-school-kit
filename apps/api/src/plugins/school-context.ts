@@ -55,6 +55,7 @@ export function installSchoolContext(app: FastifyInstance, publish: Publish) {
     T,
   >(this: FastifyRequest, fn: (tx: Tx) => Promise<T>, options?: TransactionOptions) {
     const id = schoolId(this.session);
+    if (this.supportView) return withSchool(id, fn, { ...options, readOnly: true });
     const write = isSchoolWrite(this);
     // Export requests also create an outbox record on read-only schools.
     if (!write && !isExport(this)) return withSchool(id, fn, options);

@@ -31,6 +31,7 @@ import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
 import { installSchoolContext } from "./plugins/school-context.js";
+import { installSupportView } from "./plugins/support-view.js";
 import { whatsappWebhook } from "./webhooks/whatsapp.js";
 
 const settingsSchema = z.object({
@@ -69,6 +70,7 @@ export function buildApp(options: { publish?: Publish; jobs?: JobReader } = {}) 
   installAuth(app);
   const publish = options.publish ?? publisher(app);
   installSchoolContext(app, publish);
+  installSupportView(app);
   app.register(whatsappWebhook, { publish, whatsapp });
   app.register(registerAuthRoutes);
   app.register(registerAdminAuthRoutes);
