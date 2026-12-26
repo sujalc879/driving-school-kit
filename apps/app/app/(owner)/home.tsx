@@ -81,7 +81,7 @@ export default function Home() {
           <CollectionTiles query={collections} />
           <WhatsappSummary readOnly={school.data.readOnly} />
           <Attention readOnly={school.data.readOnly} />
-          <OwnerNavigation />
+          <OwnerNavigation readOnly={school.data.readOnly} />
           {edit ? (
             <NameForm profile={school.data} close={() => setEdit(false)} />
           ) : (

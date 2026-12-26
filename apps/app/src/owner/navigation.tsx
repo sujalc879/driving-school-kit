@@ -11,11 +11,15 @@ const links = [
   ["Trainers", "Staff and availability", "trainers"],
   ["Settings", "School and holidays", "settings"],
 ] as const;
-export function OwnerNavigation() {
+export function OwnerNavigation({ readOnly }: { readOnly: boolean }) {
   const router = useRouter();
   return (
     <>
-      <Button label="+ Add student" onPress={() => router.push("/(owner)/students/new")} />
+      <Button
+        label="+ Add student"
+        disabled={readOnly}
+        onPress={() => router.push("/(owner)/students/new")}
+      />
       <View style={ui.wrap}>
         {links.map(([title, subtitle, path]) => (
           <Pressable

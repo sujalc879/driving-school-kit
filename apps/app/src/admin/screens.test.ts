@@ -9,6 +9,7 @@ import {
   type FeeReport,
   type SchoolDetail,
   type SchoolList,
+  type StudentDetail,
   templateNameSchema,
   type WhatsappState,
 } from "@ds/shared/contract";
@@ -30,6 +31,8 @@ import Fees from "../../app/(owner)/fees";
 import Home from "../../app/(owner)/home";
 import Lessons from "../../app/(owner)/lessons/[enrollmentId]";
 import Settings from "../../app/(owner)/settings/index";
+import Student from "../../app/(owner)/students/[id]";
+import Students from "../../app/(owner)/students/index";
 import Trainers from "../../app/(owner)/trainers/index";
 import { ApiError, type RequestApi } from "../api/client";
 import { Sessions } from "../auth/session";
@@ -219,6 +222,8 @@ beforeEach(async () => {
     "/(owner)/home": Home,
     "/(owner)/trainers": Trainers,
     "/(owner)/courses": Courses,
+    "/(owner)/students": Students,
+    "/(owner)/students/[id]": Student,
     "/(owner)/settings": Settings,
     "/(owner)/fees": Fees,
     "/(owner)/lessons": Lessons,
@@ -328,7 +333,7 @@ it("shows every school with its plan and WhatsApp state", async () => {
     "Failed pushes, 7 days4",
     "Last activity04 Jan 2027 · 10:00 AM",
     "WhatsApp · Needs attention",
-    "Quality GREEN",
+    "Quality green",
     "Meta rejected a message template",
     "Rejected · Meta's reason: invalid format",
   ])
@@ -432,6 +437,39 @@ const report: FeeReport = {
   items: [],
   nextCursor: null,
 };
+const ravi: StudentDetail = {
+  id: student,
+  name: "Ravi",
+  phone: "+919999980003",
+  balancePaise: 650000,
+  archivedAt: null,
+  hasPaymentHistory: false,
+  dob: "2000-01-01",
+  address: null,
+  guardianName: null,
+  guardianPhone: null,
+  guardianConsentAt: null,
+  whatsappOptIn: true,
+  optInAt: at,
+  optedOutAt: null,
+  enrollments: [
+    {
+      id: student,
+      courseId: city,
+      courseName: "Car",
+      trainerId: owner,
+      trainerName: "Asha",
+      status: "active",
+      startDate: "2027-01-04",
+      slotStart: "07:00",
+      slotMinutes: 30,
+      feePaise: 650000,
+      discountPaise: 0,
+      balancePaise: 650000,
+      lessons: [{ seq: 1, title: "Steering", completedAt: null }],
+    },
+  ],
+};
 const school = `/v1/admin/support/${view}/owner/`;
 function serveSchool() {
   answers[`/v1/admin/schools/${city}/support`] = {
@@ -461,6 +499,9 @@ function serveSchool() {
     [`${school}access`]: { readOnly: true, reason: null, lastUsableDate: null },
     [`${school}fee-reports`]: report,
     [`${school}settings/logo`]: { mimeType: "image/png", base64: "iVBORw0KGgo=" },
+    [`${school}students/${student}`]: ravi,
+    [`${school}students/${student}/messages`]: { items: [], nextCursor: null },
+    [`${school}students?`]: { items: [], nextCursor: null },
     [`${school}holidays`]: {
       items: [{ id: student, date: "2027-01-20", reason: "Fair" }],
       nextCursor: null,
@@ -524,6 +565,7 @@ it("opens a school read-only and leaves it again", async () => {
   expect(home).not.toMatch(/plan|renew/);
   for (const hidden of ["Edit school name", "Change password", "Sign out"])
     expect(find(hidden), hidden).toBeUndefined();
+  expect(off("+ Add student")).toBe(true);
   expect(await visit("/(owner)/trainers")).toContain("Asha");
   expect(await visit("/(owner)/fees")).toContain("Only the owner can export a report.");
   expect(find("Export Excel")).toBeUndefined();
@@ -561,6 +603,12 @@ it("switches off the buttons that save in a read-only school", async () => {
     for (const label of ["Add trainer", "Edit", "Reset password", "Deactivate"])
       expect(off(label), label).toBe(readOnly);
     expect(off("Schedule")).toBe(false);
+    await visit({ pathname: "/(owner)/students/[id]", params: { id: student } });
+    for (const label of ["Edit details", "Record payment", "Reassign trainer", "Delete student"])
+      expect(off(label), label).toBe(readOnly);
+    expect(off("Payments and receipts")).toBe(false);
+    await visit("/(owner)/students");
+    expect(off("+ Add student")).toBe(readOnly);
     await visit("/(owner)/settings");
     for (const label of ["Choose logo", "Remove logo", "Edit reason", "Remove", "Add holiday"])
       expect(off(label), label).toBe(readOnly);

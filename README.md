@@ -73,6 +73,16 @@ m4_disposable --filter @ds/worker exec tsx src/whatsapp/demo.ts inspect   # stat
 
 Tick a lesson for Aarav Demo and wait 60 seconds before `read`. Record a payment and wait for **Sent** before `fail`, then use **Resend** on Home. Real delivery needs the Meta setup in the [build guide](docs/BUILD_GUIDE.md) and a separate, authorized test.
 
+## Try the admin panel and an ended plan
+
+Sign in as `admin@example.test` with the demo password and an authenticator. **Open school** shows a school's counts and its WhatsApp state. **Messages**, **Failed jobs**, **Templates** and **Audit log** cover all schools. The first two never show a student, a phone number or a message text. The audit log shows what changed. No page shows a password or token.
+
+To see what an owner sees, give a reason under **Help this owner** and choose **Open read-only view**. It ends after 30 minutes, when you choose **Leave** or when you reload the page. The server refuses every change, and the audit log keeps your reason.
+
+Set **Last usable day** to yesterday under **Edit plan**. The owner gets a banner on every page and can still export reports. The nightly job then records the plan as expired. A later date opens the school again. Put a phone number or email address in `EXPO_PUBLIC_SUPPORT_CONTACT` to show it in the banner.
+
+Pushes use a fake driver, which sends nothing. The [real push test](docs/ANDROID.md#real-push-on-your-own-phone) needs your own phone and an app ID.
+
 ## Try fee collection reports
 
 Use the [M6 disposable setup and checks](docs/plans/M6-fee-collection-reports.md#concrete-steps). Run the migrations and demo seed on the temporary instance, then start the API, worker and Expo with the same local file directory and fake drivers. Sign in as `owner1@example.test` using the private seed output. Open **Home → Fee collection**. Tap the period label to choose a month, quarter or financial year. April 2026 has one valid ₹1,750 UPI payment and a separate ₹500 void. Q4 of FY 2025-26 has ₹1,000 cash in March.

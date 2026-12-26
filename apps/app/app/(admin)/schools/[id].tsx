@@ -52,7 +52,8 @@ function Whatsapp({ state }: { state: SchoolDetail["whatsapp"] }) {
       {connected && (
         <>
           <Text style={styles.text}>
-            {state.displayName} · {state.displayPhone} · Quality {state.quality ?? "not rated yet"}
+            {state.displayName} · {state.displayPhone} · Quality{" "}
+            {state.quality?.toLowerCase() ?? "not rated yet"}
           </Text>
           {checklist(state).map(({ label, done, text }) => (
             <Text key={label} style={styles.text}>
@@ -81,7 +82,6 @@ function Detail({ id }: { id: string }) {
     router.push({ pathname: `/(admin)/${path}`, params: { schoolId: id } });
   return (
     <>
-      <Text style={styles.heading}>{data.school.name}</Text>
       <Text style={styles.text}>{planText(data.school)}</Text>
       {editing ? (
         <EditPlan school={data.school} close={() => setEditing(false)} />
@@ -108,8 +108,9 @@ function Detail({ id }: { id: string }) {
 export default function School() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const valid = ownerIdSchema.safeParse({ id }).success;
+  const { data } = useSchoolDetail(valid ? id : undefined);
   return (
-    <AdminPage title="School">
+    <AdminPage title={data?.school.name ?? "School"}>
       {valid ? <Detail key={id} id={id} /> : <Notice message="This school does not exist" />}
     </AdminPage>
   );

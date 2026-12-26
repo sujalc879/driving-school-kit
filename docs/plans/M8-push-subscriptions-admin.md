@@ -27,7 +27,8 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - [x] (2026-12-27 01:18 IST) Step 5. Added `packages/shared/src/contract/admin.ts` and `apps/api/src/modules/admin/{messages,jobs,templates,audit}/`, school detail and the WhatsApp status in the school list. The only change in an M7 file exports its status rule as `messageStatus`. 14 of 15 deliberate faults fail a named test. The other one, an owner with the admin permission, is still stopped by the separate admin sign-in check.
 - [x] (2026-12-27 01:24 IST) Step 6. Added `apps/api/src/plugins/support-view.ts`, `apps/api/src/modules/admin/support/` and ADR-031. `paymentHistory` reads a snapshot instead of locking the enrollment. The tests take their routes from the running app: all 25 owner reads give the admin the owner's answer, every write is refused and no row changes. 15 of 15 deliberate faults fail a test. One needed a real race between six requests before a test could see it.
 - [x] (2026-12-27 01:33 IST) Step 7. Added the five admin pages, `apps/app/src/admin/` and the support view in `apps/app/src/auth/session.ts`. Courses, trainers, holidays and the logo now switch their save buttons off in a read-only school too. 20 of 20 deliberate faults fail a test.
-- [ ] Step 8. Browser walkthrough, documentation, review and pull request.
+- [x] (2026-12-27 01:47 IST) Step 8, walkthrough and documents. All six browser checks pass on two fresh disposable pairs (see Artifacts). They showed five more buttons that stayed active in a read-only school: **Edit details**, **Reassign trainer**, **Delete student** and **+ Add student** on two pages. They are off now. Generated the Android project from `app.config.ts` with made-up IDs to check the steps in `docs/ANDROID.md`. Reviewed the whole change against every Code Review Rule. Nothing breaks one.
+- [ ] Step 8, last part. Full verify and the pull request.
 - [ ] Mac only: the DrivingSchoolTest emulator check.
 - [ ] Mac only: a real push to the product owner's phone.
 
@@ -70,7 +71,27 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 
 ## Outcomes & Retrospective
 
-Nothing is built yet. Fill this in at Step 4, Step 7 and the end.
+All eight local steps are built. The worker sends pushes from an outbox, ended plans expire every night, owners read why their school is read-only, and the admin has a panel with a read-only support view.
+
+What the evidence covers:
+
+- **Simulated.** Tests and the browser walkthrough use the fake WhatsApp and push drivers and local files. Moving a class recorded one push for the trainer's one registered phone and none for the other school.
+- **Stubbed HTTP.** The Expo driver's requests are checked against the shapes in Expo's documentation. Expo has not received any of them.
+- **Generated, not built.** The Android project from `app.config.ts` has the app ID, the Firebase file, the channel and the color. No app was built from it.
+- **Not done.** The DrivingSchoolTest walkthrough and a push to a real phone. Both need the Mac. `docs/ANDROID.md` has the steps. `PUSH_DRIVER` stays `fake` until the phone test is recorded and ticked in Progress.
+
+Check these first in the phone test, because nothing here could prove them:
+
+- an installed debug build gets a token with the Expo project ID and Firebase file;
+- a tap opens the right screen when the app was closed;
+- a repeated push with the same tag replaces the first one;
+- Expo reports the phone as gone after the app is removed, and the row disappears.
+
+iOS is not covered at all. It needs the Apple developer account and comes with M10.
+
+What we learned: deliberate faults found five gaps in tests that looked complete. Screen tests found two bugs in the support view that no API test could see. The browser found buttons that nobody had listed.
+
+Left for later: M9 adds the cross-tenant test from the route list, which can reuse the list in `support.test.ts`. M10 adds the store settings and `eas.json`. The generated Android project asks for the microphone permission, which is a default of `expo-image-picker`. Turn it off before the store release.
 
 ## Context and Orientation
 
@@ -237,6 +258,21 @@ after device_token_release: B phones 1 · A phones 1 · function returned nothin
 
 Step 6 fixes the payments page and turns the 404 into a clear 403.
 
+Browser walkthrough on 27 Dec 2026, in Chromium, with the exported web app, real Postgres and Redis, and fake drivers. No console error and no failed request, except the refused saves that were sent on purpose.
+
+```text
+1  Deccan 4 trainers, 9 students, 4 receipts, 1 failed message, 1 phone · Konkan 2, 6, 3, 0, 0
+2  Support view: 11 pages open under the bar, every button that saves is off
+   sent by hand: PATCH and POST to the support address 403 SUPPORT_READ_ONLY, owner address 403 FORBIDDEN
+   Leave, a page reload and a view set back by 31 minutes return to the admin pages; the old address answers 403
+3  Audit log: opened with the reason and end time, and left
+4  Messages: the failed receipt without name, number or amount · Failed jobs: one unknown job without its content, one push job with its record ID
+5  Last usable day yesterday: read-only at once, expired by the job with an automatic audit entry
+   banner on 10 owner pages · Excel report exported and downloaded · later date: saving works again
+   suspended: the owner reads why, the trainer only that the school is read-only
+6  Moving a class: schedule_changed recorded for that trainer, 1 phone · no push for Konkan · no token in any log
+```
+
 ## Interfaces and Dependencies
 
 **Endpoints**
@@ -248,8 +284,8 @@ Step 6 fixes the payments page and turns the 404 into a clear 403.
 | `GET /v1/owner/access` | owner | `{ readOnly, reason: "expired" \| "suspended" \| null, lastUsableDate }` |
 | `GET /v1/admin/schools` | admin | as today, plus `whatsapp` status per school |
 | `GET /v1/admin/schools/:id` | admin | school, use, WhatsApp state, users (name and role) |
-| `GET /v1/admin/messages?schoolId&status&cursor&limit` | admin | message log |
-| `GET /v1/admin/jobs?queue&cursor` | admin | failed jobs and counts per queue |
+| `GET /v1/admin/messages?schoolId&show&cursor&limit` | admin | message log |
+| `GET /v1/admin/jobs?queue&page` | admin | failed jobs and counts per queue |
 | `GET /v1/admin/templates` | admin | definitions and status per school |
 | `GET /v1/admin/audit?schoolId&actorId&entity&entityId&cursor&limit` | admin | audit entries |
 | `POST /v1/admin/schools/:id/support` `{ reason }` | admin | 201 `{ id, schoolName, expiresAt }` |
@@ -262,7 +298,7 @@ Admin routes name a school in the path or query because an admin belongs to none
 
 **Database:** `push_events.reason`, `push_events.tickets`, `device_token_release(text)` with its policies, and time indexes on `messages` and `audit_log`. The table count stays 23.
 
-**Functions:** `withSchool(schoolId, fn, { readOnly: true })`; `pushDriver(env)` returning `{ name, send(message), receipts(tickets) }`; `deliverPush(job, driver, finalAttempt)`; `checkPushReceipts(driver, at)`; `expireSchools(at)`; `supportView(app)`.
+**Functions:** `withSchool(schoolId, fn, { readOnly: true })`; `pushDriver(env)` returning `{ name, send(message), receipts(tickets) }`; `deliverPush(job, driver, finalAttempt)`; `checkPushReceipts(driver, at)`; `expireSchools(at)`; `installSupportView(app)`.
 
 **Jobs:** queue `push` with `push.send` and `push.receipts` (every 15 minutes); `subscription.expire` (19:15 UTC, 00:45 IST).
 

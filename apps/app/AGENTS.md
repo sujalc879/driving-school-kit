@@ -9,9 +9,11 @@ app/_layout.tsx            providers: QueryClient, AuthProvider, theme; redirect
 app/(auth)/login.tsx, change-password.tsx
 app/(trainer)/today.tsx, students/index.tsx, students/[id].tsx, reschedule/[sessionId].tsx
 app/(owner)/home.tsx, students/…, trainers/…, schedule.tsx, courses/…, fees.tsx, settings/…
-app/(admin)/…              web only: the layout renders a "Use the web" screen when Platform.OS !== 'web'
+app/(admin)/schools/…, messages.tsx, jobs.tsx, templates.tsx, audit.tsx
+                           web only: the layout renders a "Use the web" screen when Platform.OS !== 'web'
 src/api/client.ts          fetch wrapper: base URL, auth header, refresh on 401, X-App-Version, error mapping
 src/api/hooks/*.ts         TanStack Query hooks per feature; types from @ds/shared/contract
+src/admin/                 admin navigation, texts and the support bar
 src/auth/                  token storage: SecureStore on native, cookie (credentials: 'include') on web
 src/ui/                    small component kit: Button (min 48 px), Card, Field, Money, DateText, EmptyState, ErrorBanner
 src/lib/format.ts          re-exports formatINR, formatDate, formatTime from @ds/shared
@@ -22,6 +24,7 @@ src/lib/format.ts          re-exports formatINR, formatDate, formatTime from @ds
 - **Use the latest stable Expo SDK at M0.** Install native packages with `npx expo install <pkg>` so the versions match the SDK. Don't hand-pin versions of `expo-*` or `react-native-*`.
 - Web output is a single-page app (`web.output: "single"`), because everything sits behind a login.
 - **Role routing.** After login, owner → `/(owner)/home`, trainer → `/(trainer)/today`, admin → `/(admin)/schools` (web only). Each group's layout guards its role.
+- **Support view.** An admin can look at a school through the owner screens. `Sessions` holds the view in memory, sends `/v1/owner/…` to the support address and clears the cache when it opens or ends. Ask `screenRole(state)` whose screens these are, never `state.role`. Hide actions on the person's own account with `useSupport()`. Switch every button that saves off with the server's `readOnly`.
 - **Trainer screens never show money.** The API doesn't send it, and the UI must have no place for it.
 - **Forms:** react-hook-form + Zod resolver, using the same schema as the API. Admission and payment forms create one `clientRequestId` (UUID) when the form opens and send it with every retry.
 - **Network:** TanStack Query with retry (3, exponential). Disable submit buttons while a request is pending. Show a non-blocking "Offline — will retry" banner when the network is down. There is no offline write queue in phase 1.

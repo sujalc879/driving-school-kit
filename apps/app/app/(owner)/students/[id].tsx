@@ -96,7 +96,14 @@ function Profile({ student: s, today, readOnly }: ProfileProps) {
             label="Call"
             onPress={() => action.run(() => Linking.openURL(`tel:${s.phone}`))}
           />
-          {!s.archivedAt && <Button secondary label="Edit details" onPress={() => setEdit(true)} />}
+          {!s.archivedAt && (
+            <Button
+              secondary
+              label="Edit details"
+              disabled={readOnly}
+              onPress={() => setEdit(true)}
+            />
+          )}
           <Button secondary label="Students" onPress={() => router.replace("/(owner)/students")} />
         </View>
       </View>
@@ -130,6 +137,7 @@ function Profile({ student: s, today, readOnly }: ProfileProps) {
           <Button
             secondary
             label={s.hasPaymentHistory ? "Archive student" : "Delete student"}
+            disabled={readOnly}
             onPress={() => setConfirm(true)}
           />
         ))}
@@ -210,7 +218,12 @@ function Enrollment({
           onPress={() => setExpanded(!expanded)}
         />
         {e.status === "active" && (
-          <Button secondary label="Reassign trainer" onPress={() => setChanging(!changing)} />
+          <Button
+            secondary
+            label="Reassign trainer"
+            disabled={data?.readOnly}
+            onPress={() => setChanging(!changing)}
+          />
         )}
       </View>
       {e.status === "active" && (
