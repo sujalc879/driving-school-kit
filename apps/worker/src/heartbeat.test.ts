@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
+import { registerReceiptCheck, restoreReceiptCheck } from "./push/queue.js";
 import { registerSweep, restoreSweep, scanOutbox } from "./receipts/queue.js";
 import { registerSchedule } from "./schedule.js";
 import { registerHealth, restoreHealth } from "./whatsapp/sweep.js";
@@ -32,6 +33,16 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await restoreHealth(queue);
     expect(await queue.getJobSchedulersCount()).toBe(4);
     await queue.removeJobScheduler("whatsapp.hourly");
+    await registerReceiptCheck(queue);
+    expect(await queue.getJobScheduler("push.receipts")).toMatchObject({
+      pattern: "*/15 * * * *",
+      tz: "UTC",
+    });
+    await queue.removeJobScheduler("push.receipts");
+    await restoreReceiptCheck(queue);
+    await restoreReceiptCheck(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(4);
+    await queue.removeJobScheduler("push.receipts");
     const receipts = vi.fn(async (_at: Date) => {});
     const reports = vi.fn(async (_at: Date) => {});
     const scan = () => scanOutbox(receipts, reports);

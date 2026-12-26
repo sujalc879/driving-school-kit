@@ -101,6 +101,7 @@
         "CI",
         "DATABASE_ADMIN_URL",
         "PUSH_DRIVER",
+        "EXPO_ACCESS_TOKEN",
         "STORAGE_DRIVER",
         "STORAGE_LOCAL_DIR",
         "AWS_REGION",

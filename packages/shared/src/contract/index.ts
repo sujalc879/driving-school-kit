@@ -8,6 +8,7 @@ export * from "./fee-reports.ts";
 export { healthResponseSchema } from "./health.ts";
 export * from "./owner.ts";
 export * from "./payments.ts";
+export * from "./push.ts";
 export * from "./schedule.ts";
 export * from "./schools.ts";
 export * from "./settings.ts";

@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { disconnectDatabase, withSchool } from "@ds/db";
 import { resetTestDb } from "@ds/db/test";
-import { FakePush } from "@ds/integrations/push";
 import { ExportNotFound, type ExportStore, exportKey } from "@ds/integrations/storage";
 import type { Format } from "@ds/shared/contract";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { recordPush } from "../push.js";
+import { delivered } from "../push/fixtures.js";
 import { exportReport, type ReportDependencies } from "./jobs.js";
 import { sweepReports } from "./sweep.js";
 
@@ -237,13 +236,9 @@ it.each(["id", "format", "period", "timestamp", "bytes"])(
         actorId: null,
       },
     });
-    const push = new FakePush();
-    await recordPush({ schoolId: job.schoolId, eventId: event.id }, push);
-    expect(push.records.get(event.id)).toEqual({
-      eventId: event.id,
-      recipientId: ownerId,
-      kind: "report_failed",
-    });
+    expect(await delivered(job.schoolId, event.id)).toMatchObject([
+      { to: ownerId, kind: "report_failed", title: "Report needs attention" },
+    ]);
   },
 );
 
@@ -289,9 +284,7 @@ it("protects newer claims and foreign dead letters during reconciliation", async
   const [event] = alerts;
   if (!event) throw Error();
   await suspend();
-  const push = new FakePush();
-  await recordPush({ schoolId: job.schoolId, eventId: event.id }, push);
-  expect(push.records.size).toBe(0);
+  expect(await delivered(job.schoolId, event.id)).toEqual([]);
 });
 
 it("blocks misdirected report alerts to trainers", async () => {
@@ -320,9 +313,7 @@ it("blocks misdirected report alerts to trainers", async () => {
       data: { schoolId, sourceId: source.id, recipientId: trainer.id, kind: "report_failed" },
     });
   });
-  const push = new FakePush();
-  await recordPush({ schoolId, eventId: event.id }, push);
-  expect(push.records.size).toBe(0);
+  expect(await delivered(schoolId, event.id)).toEqual([]);
 });
 
 it("expires before removal and retries the exact version without touching other exports", async () => {

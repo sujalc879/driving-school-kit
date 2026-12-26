@@ -1,11 +1,11 @@
 import type { Tx } from "@ds/db";
 import { whatsappDestination } from "@ds/shared";
-import type { ReceiptJob, ReportJob, WaJob } from "@ds/shared/contract";
+import type { PushJob, ReceiptJob, ReportJob, WaJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { Queue } from "bullmq";
 import type { FastifyInstance } from "fastify";
 
-type Job = { schoolId: string; eventId: string } | ReceiptJob | ReportJob | WaJob;
+type Job = PushJob | ReceiptJob | ReportJob | WaJob;
 type Entry = { job: Job; sendAfter?: Date };
 export type Publish = (job: Job, sendAfter?: Date) => Promise<void>;
 
@@ -81,7 +81,7 @@ function destination(job: Job) {
   if ("exportId" in job) return { name: "reports", task: "report.export", jobId: job.exportId };
   if ("receiptFileId" in job)
     return { name: "receipts", task: "receipt.render", jobId: job.receiptFileId };
-  if ("eventId" in job) return { name: "classroom", task: "push.send", jobId: job.eventId };
+  if ("eventId" in job) return { name: "push", task: "push.send", jobId: job.eventId };
   return { name: "whatsapp", ...whatsappDestination(job) };
 }
 export function publisher(app: FastifyInstance): Publish {

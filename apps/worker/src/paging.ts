@@ -1,4 +1,4 @@
-import { withPlatform } from "@ds/db";
+import { type Prisma, withPlatform } from "@ds/db";
 
 export const pageSize = 100;
 
@@ -20,9 +20,17 @@ export const page = (gt?: string) => ({
   orderBy: { id: "asc" as const },
   select: { id: true },
 });
-export async function eachSchool(visit: (schoolId: string) => Promise<void>) {
+/** Visit every school, or only the ones that have something to do. */
+export async function eachSchool(
+  visit: (schoolId: string) => Promise<void>,
+  due: Prisma.SchoolWhereInput = {},
+) {
   await pages(
-    (cursor) => withPlatform((tx) => tx.school.findMany(page(cursor))),
+    (cursor) =>
+      withPlatform((tx) => {
+        const { where, ...rest } = page(cursor);
+        return tx.school.findMany({ ...rest, where: { ...due, ...where } });
+      }),
     (school) => visit(school.id),
   );
 }

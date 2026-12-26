@@ -1,5 +1,5 @@
 import { dateOnly, isMinor, istDate } from "./calendar.ts";
-import type { WaJob } from "./contract/whatsapp.ts";
+import type { TemplateName, WaJob } from "./contract/whatsapp.ts";
 
 export type Consent = {
   dob: Date;
@@ -34,6 +34,14 @@ export function whatsappDestination(job: WaJob) {
 }
 
 export const studentMessageTypes = ["m7_payment", "m7_admission", "m7_tick"] as const;
+
+export const templateLabel: Record<TemplateName, string> = {
+  admission_receipt: "Admission receipt",
+  admission_welcome: "Welcome",
+  payment_receipt: "Payment receipt",
+  lesson_completed: "Lesson update",
+  course_completed: "Course completed",
+};
 
 // Compare the whole text. Ignore case, spaces and invisible formatting characters.
 const optOutWords = ["stop", "unsubscribe", "बंद"];

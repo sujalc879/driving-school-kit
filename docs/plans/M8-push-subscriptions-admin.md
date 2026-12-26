@@ -20,8 +20,8 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - [x] (2026-12-26 19:53 IST) Checked the support view and the phone handover outside the repository (see Artifacts). Wrote this plan. No code changed.
 - [x] (2026-12-26 20:09 IST) The product owner approved this plan with the recommended answers to all four open decisions.
 - [x] (2026-12-26 20:14 IST) Step 1, database part. Added migration `20261226144226_m8_push_admin`, the `readOnly` option of `withSchool`, `releaseDeviceToken` in `packages/db/src/devices.ts` and `packages/db/test/push.test.ts`. Removed an unrelated `working_days` default that Prisma generated. All 87 DB tests and the DB type check pass.
-- [ ] Step 1, remaining: run `pnpm verify` for the whole repository. The product owner paused the work here.
-- [ ] Step 2. Push delivery in the worker.
+- [x] (2026-12-27 01:01 IST) Step 1, rest. The full verify passes with 423 tests.
+- [x] (2026-12-27 01:01 IST) Step 2. Split `packages/integrations/src/push/` into types, the fake and the Expo driver, and installed `expo-server-sdk` 8.1.0. Moved push out of `apps/worker/src/schedule.ts` into `apps/worker/src/push/{content,deliver,receipts,recover,queue}.ts` with its own queue. `templateLabel` moved to `@ds/shared`, so the worker and the app use the same names. Lint, type checks and 441 tests pass: 29 shared, 30 integrations, 59 app, 87 DB, 102 API and 134 worker. 16 of 16 deliberate faults fail a named test. One first went unnoticed because a database check also stops it, which led to a stronger test.
 - [ ] Step 3. Register a phone, in the API and the app.
 - [ ] Step 4. Subscription expiry and the read-only banner.
 - [ ] Step 5. Admin reads: school detail, messages, failed jobs, templates and audit log.

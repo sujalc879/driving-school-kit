@@ -38,6 +38,7 @@ export type {
   WhatsappTemplate,
 } from "./generated/prisma/client.js";
 export { createDatabaseHealthProbe } from "./health.ts";
+export { noJson } from "./json.js";
 export { takeReceiptNumber } from "./receipt-counter.js";
 export { type GenerationResult, generateSessions, reconcileCalendar } from "./schedule.js";
 export { changeSession, rescheduleSlots, trimBookings, updateClass } from "./session-changes.js";

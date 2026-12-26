@@ -64,6 +64,37 @@ export function makeEnrollment(
   });
 }
 
+/** A phone on which this person is signed in and allows pushes. Give the token to tell phones apart. */
+export async function makePhone(
+  tx: Tx,
+  { schoolId, userId }: { schoolId: string; userId: string },
+  at: Date,
+  expoPushToken = `ExponentPushToken[${randomUUID()}]`,
+) {
+  const session = await tx.authSession.create({
+    data: {
+      schoolId,
+      userId,
+      platform: "android",
+      refreshHash: randomUUID(),
+      createdAt: at,
+      lastUsedAt: at,
+      expiresAt: new Date(+at + 30 * 86_400_000),
+    },
+  });
+  return tx.deviceToken.create({
+    data: {
+      schoolId,
+      userId,
+      sessionId: session.id,
+      platform: "android",
+      appVersion: "0.2.0",
+      expoPushToken,
+      lastSeenAt: at,
+    },
+  });
+}
+
 const digest = "0".repeat(64);
 
 export async function makeSignup(

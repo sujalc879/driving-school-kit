@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { disconnectDatabase, type Prisma, withSchool } from "@ds/db";
 import { makeSignup, resetTestDb } from "@ds/db/test";
-import { FakePush } from "@ds/integrations/push";
 import { FakeWhatsapp, type Health, WhatsappError } from "@ds/integrations/whatsapp";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { recordPush } from "../push.js";
+import { delivered } from "../push/fixtures.js";
 import { type ConnectedSchool, connectedSchool } from "./fixtures.js";
 import { assess, checkHealth } from "./health.js";
 import { scheduleHealth, sweepWhatsapp, type WhatsappQueue } from "./sweep.js";
@@ -151,18 +150,12 @@ it("records one notification on a health transition", async () => {
 
   // Only an active owner of a school that isn't read-only gets the push.
   const eventId = first?.id ?? "";
-  const push = new FakePush();
-  await recordPush({ schoolId: school.schoolId, eventId }, push);
-  expect(push.records.get(eventId)).toEqual({
-    eventId,
-    recipientId: school.ownerId,
-    kind: "whatsapp_action_needed",
-  });
+  expect(await delivered(school.schoolId, eventId)).toMatchObject([
+    { to: school.ownerId, kind: "whatsapp_action_needed", title: "WhatsApp needs attention" },
+  ]);
   const refused = async (data: Prisma.PushEventUncheckedCreateInput) => {
     const row = await school.within((tx) => tx.pushEvent.create({ data }));
-    const other = new FakePush();
-    await recordPush({ schoolId: school.schoolId, eventId: row.id }, other);
-    expect(other.records.size).toBe(0);
+    expect(await delivered(school.schoolId, row.id)).toEqual([]);
   };
   const base = { schoolId: school.schoolId, kind: "whatsapp_action_needed" };
   await refused({ ...base, recipientId: school.trainerId, sourceId: first?.sourceId ?? "" });
@@ -181,9 +174,7 @@ it("records one notification on a health transition", async () => {
     tx.school.update({ where: { id: school.schoolId }, data: { planStatus: "suspended" } }),
   );
   const [, second] = await alerts(school);
-  const other = new FakePush();
-  await recordPush({ schoolId: school.schoolId, eventId: second?.id ?? "" }, other);
-  expect(other.records.size).toBe(0);
+  expect(await delivered(school.schoolId, second?.id ?? "")).toEqual([]);
 });
 
 it("reports lost access and never mistakes an outage for an answer", async () => {
