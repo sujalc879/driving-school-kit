@@ -8,7 +8,7 @@ import { useClassActions } from "../api/hooks/class-actions";
 import { retryRead, useChecklist, useClassroom } from "../api/hooks/trainer";
 import { Choice, State, ui } from "../owner/ui";
 import { Button, Notice, Page, styles } from "../ui/forms";
-import { Back, Call, look, Progress } from "./common";
+import { Back, Call, look, Progress, ReadOnlyNotice } from "./common";
 import { UndoBar } from "./undo";
 
 type Intent = Omit<Tick, "clientRequestId">;
@@ -139,7 +139,7 @@ function ChecklistView({
       </View>
       <Progress student={data} />
       {data.status === "completed" && <Text style={styles.heading}>Course completed</Text>}
-      {data.readOnly && <Notice message="This school is read-only" />}
+      {data.readOnly && <ReadOnlyNotice owner={owner} />}
       {owner && !data.readOnly && (
         <Button
           secondary

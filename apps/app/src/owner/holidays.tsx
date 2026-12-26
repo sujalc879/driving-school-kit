@@ -12,7 +12,7 @@ import { Text, View } from "react-native";
 import { useRows, useWrite } from "../api/hooks/owner";
 import { Button, Field, Notice, styles } from "../ui/forms";
 import { More, State } from "./ui";
-export function Holidays({ today }: { today: string }) {
+export function Holidays({ today, readOnly }: { today: string; readOnly: boolean }) {
   const rows = useRows("holidays", holidaysSchema),
     action = useWrite();
   const [edit, setEdit] = useState("");
@@ -37,6 +37,7 @@ export function Holidays({ today }: { today: string }) {
             <Button
               secondary
               label="Edit reason"
+              disabled={readOnly}
               onPress={() => {
                 setEdit(h.id);
                 reset({ date: h.date, reason: h.reason });
@@ -45,7 +46,7 @@ export function Holidays({ today }: { today: string }) {
             <Button
               secondary
               label="Remove"
-              disabled={action.pending}
+              disabled={action.pending || readOnly}
               onPress={() =>
                 action.run(async () => {
                   await action.send("DELETE", `holidays/${h.id}`);
@@ -62,7 +63,7 @@ export function Holidays({ today }: { today: string }) {
       <Notice message={action.error} />
       <Button
         label={edit ? "Save reason" : "Add holiday"}
-        disabled={action.pending}
+        disabled={action.pending || readOnly}
         onPress={handleSubmit((input) =>
           action.run(async () => {
             if (edit)

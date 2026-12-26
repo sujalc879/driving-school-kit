@@ -135,9 +135,70 @@ Sign in as `owner1@example.test` using the private demo output. Open **Settings 
 
 Start the owner test in the app and run the helper's `confirm` command. Repeat the delivery, resend and STOP steps from the [walkthrough](plans/M7-whatsapp.md#validation-and-acceptance). Check that long choices wrap and that every control is easy to tap. Sign out in the app and in the emulator's browser, which keeps its own session. To reach the browser, run `scripts/android-emulator.sh adb shell am start -a android.intent.action.VIEW -d http://localhost:8084/home -p org.chromium.webview_shell`. Then follow the verified cleanup steps. Expo Go includes the browser module, so this walkthrough needs no development build. The walkthrough passed on 25 Dec 2026, as recorded in the [M7 plan](plans/M7-whatsapp.md#artifacts-and-notes).
 
+## Check notifications and the read-only banner on DrivingSchoolTest
+
+Expo Go can't receive pushes on Android. This walkthrough checks that the app says so, that the new texts fit the screen and that nothing crashes. Use a fresh pair with the demo and M4 seeds as in [Disposable services](#disposable-services) and leave `CLOCK_OVERRIDE` empty. Start `scripts/android-emulator.sh run` and `scripts/android-emulator.sh metro 4104 8084` in persistent sessions, verify `scripts/android-emulator.sh status` and run `scripts/android-emulator.sh open 4104 8084`.
+
+1. Sign in as Suresh (`9999980002`) with the private fixture password. **Notifications on this phone** at the bottom of Today says "This version of the app can't receive notifications." No card asks for permission. Sign out.
+2. Sign in as `owner1@example.test`. **Settings** shows the same text.
+3. In a browser on the Mac open http://localhost:8084 as the demo admin. Set Deccan's plan to **Suspended**.
+4. In the emulator open Home, Students, Fee collection and Settings. Each starts with "Your school is suspended". Save buttons are grey. **Fee collection → Export PDF** still works. Dismiss the chooser.
+5. Sign in as Suresh again. Today says that the school is read-only and to ask the owner. It says nothing about a plan or money.
+6. Set the plan back to **Active**, reopen a page and check that the banner is gone. Sign out and follow the verified cleanup steps.
+
+This walkthrough has not been done yet. Record the result in the [M8 plan](plans/M8-push-subscriptions-admin.md#artifacts-and-notes).
+
+## Real push on your own phone
+
+Do this once on the Mac, after you have chosen the Android app ID, for example `in.yourbrand.app`. The ID can't change after the first store release. The test uses demo data and needs no USB cable and no ADB. An assistant that helps you must not touch the phone itself. This test has not been done yet either.
+
+**Accounts, once, in the browser**
+
+1. In your Expo account create a project and copy its project ID.
+2. In the Firebase console create a project and add an Android app with your app ID. Download `google-services.json` into `apps/app/`. Git ignores it there.
+3. In Firebase open **Project settings → Service accounts** and generate a private key. In Expo open the project's **Credentials**, choose Android and your app ID, and upload it as the **FCM V1 service account key**. Then delete the key file from the Mac, because it is a secret.
+4. Fill in `EAS_PROJECT_ID`, `ANDROID_PACKAGE` and `GOOGLE_SERVICES_JSON=./google-services.json` in your own `.env`. Leave `PUSH_DRIVER=fake` there.
+
+**Build and install the app**
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="$HOME/Library/Java/JavaVirtualMachines/ds-temurin-21.jdk/Contents/Home"
+pnpm exec dotenv -e .env -- pnpm --filter @ds/app exec expo prebuild --platform android
+(cd apps/app/android && ./gradlew app:assembleDebug)
+```
+
+The app is `apps/app/android/app/build/outputs/apk/debug/app-debug.apk`. Send it to your phone yourself, for example through your own cloud drive, and open it there to install it.
+
+**Run the test.** Put the phone and the Mac on the same Wi-Fi. Use the normal development database with the demo seed and three terminals. Only the first one switches the real push driver on, and only while it runs.
+
+```sh
+# 1. API and worker
+APP_URL=http://localhost:8084 PUSH_DRIVER=expo pnpm exec dotenv -e .env -- pnpm --filter @ds/api --filter @ds/worker --parallel dev
+```
+
+```sh
+# 2. The web app for the owner, at http://localhost:8084
+EXPO_PUBLIC_API_URL=http://localhost:4000 pnpm exec dotenv -e .env -- pnpm --filter @ds/app exec expo start --web --localhost --port 8084
+```
+
+```sh
+# 3. The code for the app on the phone
+EXPO_PUBLIC_API_URL="http://$(ipconfig getifaddr en0):4000" pnpm exec dotenv -e .env -- pnpm --filter @ds/app exec expo start --lan --port 8081
+```
+
+1. On the phone open the app and sign in as the demo trainer `9999910010` with the initial demo password. Choose a new password. If the app can't find its code, open the developer menu and set the bundle location to the address that terminal 3 prints.
+2. Tap **Turn on notifications** and allow them.
+3. On the Mac sign in as `owner1@example.test`. In **Schedule** open a class of Demo trainer 1 and reschedule it.
+4. The phone gets a push with the student's name and the new time, and no amount. Tap it. The app opens the trainer's screen. Try it once with the app closed and once with the phone locked.
+5. Sign out on the phone and move the class again. Nothing arrives.
+6. Stop the three terminals and check that `.env` still says `PUSH_DRIVER=fake`. Record the result in the [M8 plan](plans/M8-push-subscriptions-admin.md#artifacts-and-notes), without the token or the project ID.
+
+If nothing arrives, open the event's reason: `docker compose exec postgres psql -U postgres -d driving_school -c "SELECT kind, status, reason FROM push_events ORDER BY created_at DESC LIMIT 5"`. `no_device` means that the phone is not registered. Expo can report wrong Firebase credentials up to 15 minutes later. The event then says `failed` with a reason, and the admin's page of the school counts it under **Failed pushes**.
+
 ## Installation and troubleshooting
 
-This Mac uses Apple M4, 16 GiB RAM and Hypervisor.Framework. The AVD uses the Pixel 6 hardware profile with a 1080 × 2400 display, 400 dpi, four virtual CPUs, 3072 MiB RAM, a 6 GiB data partition and host graphics. Keyboard input is enabled. Cameras, audio and snapshots are disabled for testing. Android 15 AOSP ARM64 has no Google Play services. Test real notification integrations separately when they are introduced.
+This Mac uses Apple M4, 16 GiB RAM and Hypervisor.Framework. The AVD uses the Pixel 6 hardware profile with a 1080 × 2400 display, 400 dpi, four virtual CPUs, 3072 MiB RAM, a 6 GiB data partition and host graphics. Keyboard input is enabled. Cameras, audio and snapshots are disabled for testing. Android 15 AOSP ARM64 has no Google Play services. Real notifications need a [build on a phone](#real-push-on-your-own-phone).
 
 The verified SDK is under `$HOME/Library/Android/sdk`. It contains command-line tools 24.0, Android CLI 1.1.17205650, emulator 37.3.10, platform-tools 37.0.3 and API 35 platform and default arm64-v8a image revision 2. Temurin 21.0.13.1+2 lives under `$HOME/Library/Java/JavaVirtualMachines/ds-temurin-21.jdk/Contents/Home`. The AVD is under `~/.android/avd/DrivingSchoolTest.avd`. Shell profiles and the project's .env are unchanged.
 

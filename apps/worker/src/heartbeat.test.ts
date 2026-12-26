@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { registerHeartbeat, startHeartbeat } from "./heartbeat.js";
+import { registerReceiptCheck, restoreReceiptCheck } from "./push/queue.js";
 import { registerSweep, restoreSweep, scanOutbox } from "./receipts/queue.js";
-import { registerSchedule } from "./schedule.js";
+import { registerSchedule, restoreSchedule } from "./schedule.js";
 import { registerHealth, restoreHealth } from "./whatsapp/sweep.js";
 
 it("processes a heartbeat and registers its scheduler once", async () => {
@@ -15,7 +16,20 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     expect(job).toMatchObject({ name: "heartbeat", data: {} });
     await registerSchedule(queue);
     await registerSchedule(queue);
-    expect(await queue.getJobSchedulersCount()).toBe(2);
+    expect(await queue.getJobSchedulersCount()).toBe(3);
+    // 00:30 and 00:45 in India.
+    const nightly = [
+      ["schedule.generate", "0 19 * * *"],
+      ["subscription.expire", "15 19 * * *"],
+    ] as const;
+    for (const [id, pattern] of nightly)
+      expect(await queue.getJobScheduler(id)).toMatchObject({ pattern, tz: "UTC" });
+    for (const [id] of nightly) {
+      await queue.removeJobScheduler(id);
+      await restoreSchedule(queue);
+      expect(await queue.getJobSchedulersCount()).toBe(3);
+    }
+    await queue.removeJobScheduler("subscription.expire");
     await registerSweep(queue);
     await registerSweep(queue);
     expect(await queue.getJobSchedulersCount()).toBe(3);
@@ -32,6 +46,16 @@ it("processes a heartbeat and registers its scheduler once", async () => {
     await restoreHealth(queue);
     expect(await queue.getJobSchedulersCount()).toBe(4);
     await queue.removeJobScheduler("whatsapp.hourly");
+    await registerReceiptCheck(queue);
+    expect(await queue.getJobScheduler("push.receipts")).toMatchObject({
+      pattern: "*/15 * * * *",
+      tz: "UTC",
+    });
+    await queue.removeJobScheduler("push.receipts");
+    await restoreReceiptCheck(queue);
+    await restoreReceiptCheck(queue);
+    expect(await queue.getJobSchedulersCount()).toBe(4);
+    await queue.removeJobScheduler("push.receipts");
     const receipts = vi.fn(async (_at: Date) => {});
     const reports = vi.fn(async (_at: Date) => {});
     const scan = () => scanOutbox(receipts, reports);

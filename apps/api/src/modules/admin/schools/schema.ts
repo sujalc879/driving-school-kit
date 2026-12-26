@@ -2,6 +2,7 @@ export {
   createSchoolResponseSchema,
   createSchoolSchema,
   emptyQuerySchema,
+  schoolDetailSchema,
   schoolIdParamsSchema,
   schoolListQuerySchema,
   schoolListSchema,

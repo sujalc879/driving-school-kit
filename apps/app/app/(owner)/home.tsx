@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Text, View } from "react-native";
+import { useSupport } from "../../src/admin/support";
 import { errorMessage } from "../../src/api/client";
 import { useCollections } from "../../src/api/hooks/payments";
 import { useSaveProfile, useSchoolProfile } from "../../src/api/hooks/schools";
@@ -12,6 +13,7 @@ import { Attention } from "../../src/owner/attention";
 import { OwnerNavigation } from "../../src/owner/navigation";
 import { State, ui } from "../../src/owner/ui";
 import { WhatsappSummary } from "../../src/owner/whatsapp/summary";
+import { NotificationCard } from "../../src/push";
 import { Button, Field, Notice, Page, styles, useAction } from "../../src/ui/forms";
 
 function NameForm({ profile, close }: { profile: SchoolProfile; close: () => void }) {
@@ -65,6 +67,7 @@ function CollectionTiles({ query }: { query: ReturnType<typeof useCollections> }
 export default function Home() {
   const school = useSchoolProfile();
   const collections = useCollections();
+  const support = useSupport();
   const [edit, setEdit] = useState(false);
   const action = useAction();
   return (
@@ -74,15 +77,15 @@ export default function Home() {
       {school.data && (
         <>
           <Text style={styles.heading}>{school.data.name}</Text>
-          {school.data.readOnly && <Notice message="This school is read-only" />}
+          <NotificationCard />
           <CollectionTiles query={collections} />
           <WhatsappSummary readOnly={school.data.readOnly} />
           <Attention readOnly={school.data.readOnly} />
-          <OwnerNavigation />
+          <OwnerNavigation readOnly={school.data.readOnly} />
           {edit ? (
             <NameForm profile={school.data} close={() => setEdit(false)} />
           ) : (
-            <Button label="Edit school name" onPress={() => setEdit(true)} />
+            !support && <Button label="Edit school name" onPress={() => setEdit(true)} />
           )}
         </>
       )}

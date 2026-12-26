@@ -286,10 +286,15 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 
 **Read:** Roles (Admin); Flows J, H.6; Screens → Admin.
 
+**You do**
+- Choose the Android app ID, for example `in.yourbrand.app`. It can't change after the first store release.
+- Set up Expo and Firebase and build the app for your phone, as `docs/ANDROID.md` describes under "Real push on your own phone".
+
 **You check**
 - With a development build on your phone: the owner moves a trainer's class and the trainer's phone gets a push.
 - Expire a school: the owner sees a banner and can still export reports.
-- The admin can open a school read-only but no save button works.
+- The admin can open a school read-only but no save button works. Afterwards the audit log shows who looked, when and why.
+- **Real pushes are not proven** until the M8 plan records the Android walkthrough and the phone test. Keep `PUSH_DRIVER=fake` everywhere until then. Use `expo` only on your own computer for that test.
 
 ### M9 · Hardening and deployment
 

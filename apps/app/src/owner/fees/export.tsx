@@ -1,6 +1,7 @@
 import { formatDate, formatTime, istDate } from "@ds/shared";
 import type { Format, Period } from "@ds/shared/contract";
 import { Platform, Text, View } from "react-native";
+import { useSupport } from "../../admin/support";
 import { useReportExport } from "../../api/hooks/fee-reports";
 import { Button, Notice, styles } from "../../ui/forms";
 import { ui } from "../ui";
@@ -13,6 +14,7 @@ export function localTimestamp(instant: string) {
 
 export function ExportActions({ selection }: { selection: Period }) {
   const { create, download, request, file, query, error, disabled } = useReportExport(selection);
+  const support = useSupport();
   const verb = Platform.OS === "web" ? "Download" : "Share";
   const waiting = file?.status === "pending";
   function start(format: Format) {
@@ -25,13 +27,18 @@ export function ExportActions({ selection }: { selection: Period }) {
       />
     );
   }
+  const box = [
+    styles.card,
+    { flexGrow: 1, flexBasis: 310, flexShrink: 1, justifyContent: "center", gap: 10 },
+  ] as const;
+  if (support)
+    return (
+      <View style={box}>
+        <Text style={ui.muted}>Only the owner can export a report.</Text>
+      </View>
+    );
   return (
-    <View
-      style={[
-        styles.card,
-        { flexGrow: 1, flexBasis: 310, flexShrink: 1, justifyContent: "center", gap: 10 },
-      ]}
-    >
+    <View style={box}>
       <Text style={styles.label}>Export full report</Text>
       <View style={styles.row}>
         {request ? (

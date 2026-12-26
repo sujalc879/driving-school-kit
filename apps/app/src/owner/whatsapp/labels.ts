@@ -1,12 +1,7 @@
-import type { MessageView, TemplateName, WhatsappState } from "@ds/shared/contract";
+import { templateLabel } from "@ds/shared";
+import type { MessageView, WhatsappState } from "@ds/shared/contract";
 
-export const templateLabel: Record<TemplateName, string> = {
-  admission_receipt: "Admission receipt",
-  admission_welcome: "Welcome",
-  payment_receipt: "Payment receipt",
-  lesson_completed: "Lesson update",
-  course_completed: "Course completed",
-};
+export { templateLabel };
 export const connectionLabel: Record<WhatsappState["status"], string> = {
   disconnected: "Not connected",
   connecting: "Connecting",
@@ -128,7 +123,9 @@ export function templateText({ name, status, reason }: WhatsappState["templates"
 
 type Step = { label: string; done: boolean; text: string };
 /** The three checks and the number itself, in words. Never rely on color. */
-export function checklist(state: WhatsappState): Step[] {
+export function checklist(
+  state: Pick<WhatsappState, "templates" | "billing" | "test" | "testReason">,
+): Step[] {
   const approved = state.templates.filter((t) => t.status === "approved").length;
   const billing = {
     confirmed: "Confirmed by Meta",

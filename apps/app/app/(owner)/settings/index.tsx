@@ -13,6 +13,7 @@ import { Image, Text, View } from "react-native";
 import { useOwner, useSettings, useWrite } from "../../../src/api/hooks/owner";
 import { Holidays } from "../../../src/owner/holidays";
 import { Choice, OwnerPage, State } from "../../../src/owner/ui";
+import { NotificationSetting } from "../../../src/push";
 import { Button, Field, Notice, styles } from "../../../src/ui/forms";
 export default function SettingsPage() {
   const { data } = useSettings();
@@ -22,8 +23,9 @@ export default function SettingsPage() {
         <>
           <School settings={data} />
           <Whatsapp />
-          <Logo visible={data.hasLogo} />
-          <Holidays today={data.today} />
+          <NotificationSetting />
+          <Logo visible={data.hasLogo} readOnly={data.readOnly} />
+          <Holidays today={data.today} readOnly={data.readOnly} />
         </>
       )}
     </OwnerPage>
@@ -114,7 +116,7 @@ function School({ settings: s }: { settings: Settings }) {
     </View>
   );
 }
-function Logo({ visible }: { visible: boolean }) {
+function Logo({ visible, readOnly }: { visible: boolean; readOnly: boolean }) {
   const path = "settings/logo",
     logo = useOwner(path, logoSchema, visible),
     action = useWrite();
@@ -133,7 +135,7 @@ function Logo({ visible }: { visible: boolean }) {
       <Text style={styles.text}>PNG or JPEG up to 512 KiB</Text>
       <Button
         label="Choose logo"
-        disabled={action.pending}
+        disabled={action.pending || readOnly}
         onPress={() =>
           action.run(async () => {
             const result = await launchImageLibraryAsync({
@@ -160,7 +162,7 @@ function Logo({ visible }: { visible: boolean }) {
         <Button
           label="Remove logo"
           secondary
-          disabled={action.pending}
+          disabled={action.pending || readOnly}
           onPress={() => action.run(() => action.send("DELETE", path))}
         />
       )}

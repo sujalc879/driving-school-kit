@@ -7,6 +7,11 @@ const home = {
   trainer: "/(trainer)/today",
 } as const satisfies Record<Role, string>;
 
+/** Whose screens this session shows. In a support view they are the school's, not the admin's. */
+export function screenRole(state: SessionState) {
+  if (state.next !== "signed_in") return undefined;
+  return state.support ? "owner" : state.role;
+}
 export function destination(state: SessionState) {
   switch (state.next) {
     case "enrol_totp":
@@ -15,7 +20,7 @@ export function destination(state: SessionState) {
     case "change_password":
       return "/(auth)/change-password";
     case "signed_in":
-      return home[state.role];
+      return home[screenRole(state) ?? state.role];
     default:
       return "/(auth)/login";
   }
@@ -33,5 +38,5 @@ export function continueTo(state: SessionState, next?: string) {
   return owner && next === handoff ? whatsappPage : destination(state);
 }
 export function canOpenRole(state: SessionState, role: Role) {
-  return state.next === "signed_in" && state.role === role;
+  return screenRole(state) === role;
 }

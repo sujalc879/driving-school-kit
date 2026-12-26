@@ -5,7 +5,14 @@
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"],
-      "env": ["EXPO_PUBLIC_API_URL"]
+      "env": [
+        "EXPO_PUBLIC_API_URL",
+        "EXPO_PUBLIC_SUPPORT_CONTACT",
+        "EAS_PROJECT_ID",
+        "ANDROID_PACKAGE",
+        "IOS_BUNDLE_ID",
+        "GOOGLE_SERVICES_JSON"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^typecheck"],
@@ -34,10 +41,15 @@
         "API_PORT",
         "APP_URL",
         "EXPO_PUBLIC_API_URL",
+        "EXPO_PUBLIC_SUPPORT_CONTACT",
         "CLOCK_OVERRIDE",
         "TERM",
         "CI",
-        "EXPO_OFFLINE"
+        "EXPO_OFFLINE",
+        "EAS_PROJECT_ID",
+        "ANDROID_PACKAGE",
+        "IOS_BUNDLE_ID",
+        "GOOGLE_SERVICES_JSON"
       ]
     },
     "@ds/api#dev": {
@@ -101,6 +113,7 @@
         "CI",
         "DATABASE_ADMIN_URL",
         "PUSH_DRIVER",
+        "EXPO_ACCESS_TOKEN",
         "STORAGE_DRIVER",
         "STORAGE_LOCAL_DIR",
         "AWS_REGION",

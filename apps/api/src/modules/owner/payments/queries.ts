@@ -11,14 +11,13 @@ export async function paid(tx: Tx, enrollmentId: string) {
   });
   return result._sum.amountPaise ?? 0;
 }
+/** Call this with one snapshot, so the balance and the rows agree during a payment or void. */
 export async function paymentHistory(
   tx: Tx,
   enrollmentId: string,
   query: PageQuery,
   at: Date,
 ): Promise<PaymentPage> {
-  // Keep the balance and rows in sync across a concurrent payment or void.
-  await tx.$queryRaw`SELECT id FROM enrollments WHERE id=${enrollmentId}::uuid FOR SHARE`;
   const e = await tx.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
     include: { school: true, student: true, course: true },

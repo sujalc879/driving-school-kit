@@ -56,6 +56,8 @@ export function mapDatabaseError(error: unknown): DatabaseError | undefined {
   if (postgresCode === "23P01") return new DatabaseError(SLOT_TAKEN);
   if (
     postgresCode === "42501" ||
+    // A read-only transaction was asked to write.
+    postgresCode === "25006" ||
     (typeof driverMessage === "string" &&
       /^new row violates row-level security policy\b/i.test(driverMessage))
   )

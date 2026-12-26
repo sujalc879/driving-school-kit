@@ -7,6 +7,7 @@ import {
 } from "@ds/shared/contract";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useAuth } from "../../auth/context";
+import { screenRole } from "../../auth/routing";
 import { ApiError } from "../client";
 
 export function retryRead(attempt: number, error: Error) {
@@ -15,7 +16,7 @@ export function retryRead(attempt: number, error: Error) {
 
 export function useClassroom() {
   const { sessions, state } = useAuth();
-  const role = state.next === "signed_in" ? state.role : undefined;
+  const role = screenRole(state);
   if (role !== "owner" && role !== "trainer") throw Error("School sign-in required");
   return {
     sessions,

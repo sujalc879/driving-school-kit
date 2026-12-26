@@ -13,6 +13,8 @@ declare module "fastify" {
   }
   interface FastifyContextConfig {
     allowReadOnlyExport?: true;
+    /** Part of being signed in, like a session. It changes no school record. */
+    allowReadOnlySchool?: true;
   }
 }
 
@@ -31,6 +33,7 @@ function isSchoolWrite(request: FastifyRequest): boolean {
     !!request.session?.schoolId &&
     !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
     !config.authFlow &&
+    !config.allowReadOnlySchool &&
     !isExport(request)
   );
 }
@@ -52,6 +55,7 @@ export function installSchoolContext(app: FastifyInstance, publish: Publish) {
     T,
   >(this: FastifyRequest, fn: (tx: Tx) => Promise<T>, options?: TransactionOptions) {
     const id = schoolId(this.session);
+    if (this.supportView) return withSchool(id, fn, { ...options, readOnly: true });
     const write = isSchoolWrite(this);
     // Export requests also create an outbox record on read-only schools.
     if (!write && !isExport(this)) return withSchool(id, fn, options);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { emailSchema, newPasswordSchema, phoneSchema } from "./auth.ts";
+import { whatsappStateSchema } from "./whatsapp.ts";
 
 export const planStatusSchema = z.enum(["trial", "active", "expired", "suspended"]);
 export type PlanStatus = z.infer<typeof planStatusSchema>;
@@ -49,8 +50,12 @@ export const schoolSummarySchema = z.strictObject({
   expiryDate,
   readOnly: z.boolean(),
 });
+/** The admin's list also shows which schools need help with WhatsApp. */
+export const schoolListItemSchema = schoolSummarySchema.extend({
+  whatsapp: whatsappStateSchema.shape.status,
+});
 export const schoolListSchema = z.strictObject({
-  items: z.array(schoolSummarySchema),
+  items: z.array(schoolListItemSchema),
   nextCursor: z.string().nullable(),
 });
 export const createSchoolResponseSchema = z.strictObject({
@@ -59,5 +64,14 @@ export const createSchoolResponseSchema = z.strictObject({
 });
 export const updateSchoolProfileSchema = z.strictObject({ name });
 export const schoolProfileSchema = z.strictObject({ name: z.string(), readOnly: z.boolean() });
+/** Why an owner can't make changes. A separate answer, because installed apps refuse new fields. */
+export const schoolAccessSchema = z.strictObject({
+  readOnly: z.boolean(),
+  reason: z.enum(["expired", "suspended"]).nullable(),
+  /** The last day the plan covered, once it has passed. */
+  lastUsableDate: expiryDate,
+});
 export type SchoolSummary = z.infer<typeof schoolSummarySchema>;
+export type SchoolList = z.infer<typeof schoolListSchema>;
 export type SchoolProfile = z.infer<typeof schoolProfileSchema>;
+export type SchoolAccess = z.infer<typeof schoolAccessSchema>;

@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { type Control, Controller, type FieldPath, type FieldValues } from "react-hook-form";
 import {
   KeyboardAvoidingView,
@@ -59,6 +59,10 @@ export const styles = StyleSheet.create({
   row: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
 });
 
+const PageNoticeContext = createContext<React.ReactNode>(null);
+/** Show the same notice at the top of every screen inside, within the phone's safe area. */
+export const PageNotice = PageNoticeContext.Provider;
+
 export function Page({
   title,
   children,
@@ -73,8 +77,10 @@ export function Page({
   footer?: React.ReactNode;
   renderList?: (header: React.ReactElement) => React.ReactNode;
 }>) {
+  const notice = useContext(PageNoticeContext);
   const header = (
     <View style={[styles.shell, wide && { maxWidth: 1240 }]}>
+      {notice}
       {before}
       <Text accessibilityRole="header" style={styles.title}>
         {title}

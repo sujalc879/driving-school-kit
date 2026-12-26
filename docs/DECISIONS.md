@@ -254,6 +254,42 @@ The product owner accepted ADR-009. We are the Tech Provider ourselves. Each sch
 
 **Revisit if:** Meta offers an idempotency key for sends, or M8 needs a managed way to resolve uncertain or conflicting records.
 
+## ADR-030 · Send pushes from an outbox to the phone's current user
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved the M8 plan, including student names in a trainer's push. ADR-007 chose the Expo push service. This entry adds how we use it.
+
+**Outbox.** A push event is saved with its change and sent after the commit by its own queue, so a slow answer never holds up the nightly schedule. The worker checks the recipient again just before sending: still active, still the student's trainer, not the person who made the change, and the school can still be used.
+
+**Content.** A push passes through Expo, Google and Apple and can show on a locked screen. A trainer sees the student's name, date and time. An owner sees what needs attention. Nobody sees an amount, a phone number or a reason. A former trainer learns only that the schedule changed. The payload carries the kind of push, and the app picks the screen.
+
+**Phones.** A token belongs to one sign-in. Signing out, a password change, a reset or a deactivation removes it, and a sign-in that ended gets nothing even if its row remains. When someone else signs in on the phone, the new sign-in takes the token over. The old row can sit in a school that RLS hides, so `device_token_release(text)` removes exactly that token. It follows ADR-020, only `app_user` may run it, and it returns nothing, so nobody learns that another school had the phone.
+
+**Delivery.** Send at least once. If a worker stops after Expo accepted a push, the next one repeats it with the same tag, and the phone shows it once. WhatsApp is the opposite (ADR-029), because a repeated message costs money and reaches a student. An outage is tried three times. A refusal is final and goes to the failed jobs. Expo reports dead phones and wrong credentials later, so the tickets stay on the event until a check every 15 minutes has read their receipts, for at most a day.
+
+**Expo's text.** Error messages can quote a phone's token. Keep only a short code. Give up waiting after ten seconds, because `expo-server-sdk` has no limit of its own.
+
+**Builds.** Expo Go can't receive pushes on Android. The app loads the notification module only in an installed build that has an Expo project ID. Identifiers come from the environment through `app.config.ts`.
+
+**Revisit if:** browsers need notifications, owners ask for quiet hours, or a school objects to names in a push.
+
+## ADR-031 · Let an admin look at a school without any way to change it
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved the rules: a reason, 30 minutes, and everything the owner sees.
+
+**No owner login.** An admin never receives an owner's session or token. They keep their own sign-in with its authenticator check. While the API starts, it registers a second, read-only address for every owner route that reads: `/v1/admin/support/:viewId/owner/…`. It runs the same handler, so support sees what the owner sees, and new screens are included without extra work. `withPlatform()` stays inside `/v1/admin/*`.
+
+**No way to write.** Routes that write are not copied. Any other method there answers `SUPPORT_READ_ONLY`. Each request also runs in a `READ ONLY` transaction, so PostgreSQL refuses a write or row lock in case a read route ever contains one. A read that needs two matching queries uses a repeatable-read snapshot instead of a lock. Answers say `readOnly: true`, which switches the buttons off.
+
+**The audit entry is the permission.** Opening a view writes the admin, the school, the reason and the time to the audit log. Every request looks that entry up, so there is no view without a record. It counts only for that admin and that sign-in, for 30 minutes, until an end entry exists. No new table is needed. Lesson ticks already work this way (ADR-024).
+
+**Exports.** An admin can't request an export or download one that the owner asked for.
+
+**Revisit if:** support staff need different rights, owners should see who looked at their school, or audit entries are pruned within an hour.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.

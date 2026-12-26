@@ -1,6 +1,7 @@
 import { disconnectDatabase } from "@ds/db";
 import { closePdfBrowser } from "./documents.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { startPush } from "./push/queue.js";
 import { startReceipts } from "./receipts/queue.js";
 import { startReports } from "./reports/queue.js";
 import { startSchedule } from "./schedule.js";
@@ -25,6 +26,7 @@ async function main() {
       await queue.close();
     });
     consumers.push(await startSchedule());
+    consumers.push(await startPush());
     const reports = await startReports();
     swept.push(reports.close);
     const whatsapp = await startWhatsapp();

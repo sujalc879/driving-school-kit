@@ -1,3 +1,4 @@
+export * from "./admin.ts";
 export * from "./admissions.ts";
 export * from "./auth.ts";
 export * from "./class-actions.ts";
@@ -8,6 +9,7 @@ export * from "./fee-reports.ts";
 export { healthResponseSchema } from "./health.ts";
 export * from "./owner.ts";
 export * from "./payments.ts";
+export * from "./push.ts";
 export * from "./schedule.ts";
 export * from "./schools.ts";
 export * from "./settings.ts";

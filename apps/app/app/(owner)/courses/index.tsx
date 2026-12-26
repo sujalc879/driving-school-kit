@@ -4,11 +4,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Text, TextInput, View } from "react-native";
-import { useRows, useWrite } from "../../../src/api/hooks/owner";
+import { useRows, useSettings, useWrite } from "../../../src/api/hooks/owner";
 import { Choice, More, OwnerPage, State } from "../../../src/owner/ui";
 import { Button, Field, Notice, styles } from "../../../src/ui/forms";
 export default function Courses() {
   const rows = useRows("courses", coursesSchema);
+  const readOnly = useSettings().data?.readOnly;
   const [editing, setEditing] = useState<Course | "new" | null>(null);
   return (
     <OwnerPage title="Courses">
@@ -16,7 +17,7 @@ export default function Courses() {
         <Editor course={editing === "new" ? undefined : editing} close={() => setEditing(null)} />
       ) : (
         <>
-          <Button label="Add course" onPress={() => setEditing("new")} />
+          <Button label="Add course" disabled={readOnly} onPress={() => setEditing("new")} />
           <State query={rows} empty="Add a course to start admissions." />
           {rows.data?.map((c) => (
             <View key={c.id} style={styles.card}>
@@ -39,6 +40,8 @@ export default function Courses() {
 const formSchema = createCourseSchema.pick({ name: true });
 function Editor({ course, close }: { course?: Course; close: () => void }) {
   const action = useWrite();
+  // The editor still opens, because it is the place to see a course's lessons.
+  const readOnly = useSettings().data?.readOnly;
   const { control, handleSubmit } = useForm({
     resolver: zodResolver(formSchema),
     defaultValues: { name: course?.name ?? "" },
@@ -130,7 +133,7 @@ function Editor({ course, close }: { course?: Course; close: () => void }) {
       <Notice message={action.error} />
       <Button
         label="Save course"
-        disabled={action.pending}
+        disabled={action.pending || readOnly}
         onPress={handleSubmit(({ name }) =>
           action.run(async () => {
             const body = createCourseSchema.safeParse({

@@ -79,6 +79,8 @@ export type SignedIn = z.infer<typeof signedInSchema>;
 
 export const permissions = {
   manageSchools: ["admin"],
+  viewPlatform: ["admin"],
+  supportView: ["admin"],
   manageSchoolProfile: ["owner"],
   viewFeeReports: ["owner"],
   managePayments: ["owner"],
@@ -86,4 +88,5 @@ export const permissions = {
   manageSetup: ["owner"],
   trainerSchedule: ["trainer"],
   classActions: ["trainer", "owner"],
+  registerDevice: ["trainer", "owner"],
 } as const satisfies Record<string, readonly Role[]>;

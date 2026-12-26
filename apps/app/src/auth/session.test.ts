@@ -2,7 +2,7 @@ import type { Platform, SignedIn } from "@ds/shared/contract";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type RequestApi } from "../api/client";
-import { canOpenRole, destination } from "./routing";
+import { canOpenRole, destination, screenRole } from "./routing";
 import { type CredentialStore, Sessions } from "./session";
 
 function memoryStore(): CredentialStore {
@@ -145,6 +145,124 @@ describe("session lifecycle", () => {
     await restarted.session.restore();
     expect(restarted.session.state.next).toBe("signed_out");
     expect(await store.read()).toBeNull();
+  });
+
+  it("keeps the support view apart from the admin", async () => {
+    const { api, session, cache, store } = setup("web");
+    const admin = { ...web, role: "admin" } as const;
+    const view = (id: string) => ({
+      id,
+      schoolName: "City",
+      expiresAt: "2027-01-04T01:00:00.000Z",
+    });
+    const secret = () => cache.getQueryData(["private"]);
+    const fill = () => cache.setQueryData(["private"], "one realm");
+    const lastCall = () => api.mock.calls.at(-1);
+    const ended = new ApiError(403, "SUPPORT_VIEW_ENDED", "The support view ended.");
+    expect(() => session.enterSupport(view("a"))).toThrow("Please sign in");
+    api.mockResolvedValueOnce(web);
+    await session.login({});
+    // Only an admin has something to enter.
+    expect(() => session.enterSupport(view("a"))).toThrow("Please sign in");
+    api.mockResolvedValueOnce(admin);
+    await session.totp({});
+    fill();
+    const own = session.identity;
+
+    session.enterSupport(view("a"));
+    expect(secret()).toBeUndefined();
+    expect(session.identity).not.toBe(own);
+    expect(destination(session.state)).toBe("/(owner)/home");
+    expect(screenRole(session.state)).toBe("owner");
+    for (const role of ["admin", "trainer", "owner"] as const)
+      expect(canOpenRole(session.state, role)).toBe(role === "owner");
+
+    // Owner screens keep their addresses, and the support view answers them.
+    api.mockResolvedValue({ ok: true });
+    await session.request("/v1/owner/students?limit=25&cursor=x");
+    expect(lastCall()?.[0]).toBe("/v1/admin/support/a/owner/students?limit=25&cursor=x");
+    // A write goes there too, where the server refuses it. The view stays open.
+    api.mockRejectedValueOnce(new ApiError(403, "SUPPORT_READ_ONLY", "Read-only"));
+    const write = session.request("/v1/owner/settings", { method: "PATCH", body: {} });
+    await expect(write).rejects.toThrow("Read-only");
+    expect(lastCall()?.[0]).toBe("/v1/admin/support/a/owner/settings");
+    await session.request("/v1/admin/schools");
+    expect(lastCall()?.[0]).toBe("/v1/admin/schools");
+
+    // The access token is renewed after 15 minutes, in the middle of a view.
+    api
+      .mockRejectedValueOnce(new ApiError(401, "UNAUTHENTICATED", "Please sign in"))
+      .mockResolvedValueOnce({ ...admin, accessToken: "second" })
+      .mockResolvedValueOnce({ school: "City" });
+    expect(await session.request("/v1/owner/settings")).toEqual({ school: "City" });
+    expect(api.mock.calls.slice(-3).map(([path]) => path)).toEqual([
+      "/v1/admin/support/a/owner/settings",
+      "/v1/admin/auth/refresh",
+      "/v1/admin/support/a/owner/settings",
+    ]);
+    expect(lastCall()?.[1]?.accessToken).toBe("second");
+
+    // Leaving clears the school's data. A late answer can't bring it back.
+    fill();
+    let answer = (_value: unknown) => {};
+    api.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const late = session.request("/v1/owner/collections");
+    // Wait until it is on its way.
+    await vi.waitFor(() => expect(lastCall()?.[0]).toMatch(/collections$/));
+    await session.leaveSupport();
+    expect(lastCall()).toEqual([
+      "/v1/admin/support/a",
+      { method: "DELETE", accessToken: "second" },
+    ]);
+    answer({ outstandingPaise: 1 });
+    await expect(late).rejects.toThrow("Your session changed");
+    expect(secret()).toBeUndefined();
+    expect(destination(session.state)).toBe("/(admin)/schools");
+    expect(session.state).not.toHaveProperty("supportEnded");
+    await session.request("/v1/owner/settings");
+    expect(lastCall()?.[0]).toBe("/v1/owner/settings");
+
+    // Leaving also works offline. The server ends the view by itself.
+    session.enterSupport(view("b"));
+    api.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await session.leaveSupport();
+    expect(destination(session.state)).toBe("/(admin)/schools");
+
+    // The server ends a view. That answer must not close a view opened in the meantime.
+    session.enterSupport(view("c"));
+    let refuse = (_error: Error) => {};
+    api.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    const old = session.request("/v1/owner/settings");
+    await vi.waitFor(() => expect(lastCall()?.[0]).toMatch(/c\/owner/));
+    session.enterSupport(view("d"));
+    refuse(ended);
+    await expect(old).rejects.toThrow("ended");
+    expect(session.state).toMatchObject({ support: { id: "d" } });
+    fill();
+    api.mockRejectedValueOnce(ended);
+    await expect(session.request("/v1/owner/settings")).rejects.toThrow("ended");
+    expect(secret()).toBeUndefined();
+    expect(session.state).toMatchObject({ next: "signed_in", role: "admin", supportEnded: true });
+    expect(session.state).not.toHaveProperty("support");
+    expect(destination(session.state)).toBe("/(admin)/schools");
+    session.enterSupport(view("e"));
+    expect(session.state).not.toHaveProperty("supportEnded");
+    // Another sign-in never takes over an open view.
+    api.mockResolvedValueOnce(admin);
+    await session.totp({});
+    expect(session.state).not.toHaveProperty("support");
+    session.enterSupport(view("f"));
+
+    // Nothing about the view is stored, so a reload starts on the admin screens.
+    expect(await store.read()).toMatch(/^admin:[0-9a-f-]{36}$/);
+    const reloaded = setup("web", store);
+    reloaded.api.mockResolvedValueOnce(admin);
+    await reloaded.session.restore();
+    expect(destination(reloaded.session.state)).toBe("/(admin)/schools");
+    // Signing out in that tab closes the view in this one.
+    await reloaded.session.logout();
+    await session.restore();
+    expect(session.state).toEqual({ next: "signed_out" });
   });
 
   it("displays the update-required state for an unsupported client", async () => {

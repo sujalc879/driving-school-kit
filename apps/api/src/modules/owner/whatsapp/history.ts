@@ -80,7 +80,10 @@ async function resendable(tx: Tx, rows: Row[], who: Actor, { driver }: WhatsappS
   );
 }
 
-function status(m: Message): MessageView["status"] {
+/** The status people see. Admin uses the same rule. */
+export function messageStatus(
+  m: Pick<Message, "status" | "uncertainAt" | "relatedType">,
+): MessageView["status"] {
   if (m.uncertainAt) return "uncertain";
   // Before M7 a queued row only recorded what would have been sent.
   if (m.status === "queued" && !types.includes(m.relatedType ?? "")) return "historical";
@@ -101,7 +104,7 @@ async function views(
     ...(withNames ? { studentName: m.student?.name } : {}),
     createdAt: m.createdAt.toISOString(),
     template: templateNameSchema.parse(m.templateName),
-    status: status(m),
+    status: messageStatus(m),
     reason: m.skipReason ?? m.errorCode,
     paymentId: m.relatedType?.endsWith("_payment") ? m.relatedId : null,
     canResend: allowed.has(m.id),

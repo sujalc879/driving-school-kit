@@ -100,6 +100,7 @@ Use the tagged forms only: `tx.$queryRaw\`…\`` and `tx.$executeRaw\`…\``. Ne
 | `23505` / P2002 unique violation on `client_request_id` | return the existing record (idempotent repeat) |
 | `23505` / P2002 other | `ALREADY_EXISTS` |
 | `42501` / "violates row-level security policy" | `FORBIDDEN` (log loudly: it's a bug) |
+| `25006` write or row lock in a read-only transaction | `FORBIDDEN` (log loudly: it's a bug) |
 | P2025 record not found | `NOT_FOUND` |
 | P2028 transaction timeout | `TIMEOUT` (log with the operation name) |
 

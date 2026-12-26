@@ -9,7 +9,8 @@
       "expo-status-bar",
       "expo-secure-store",
       "expo-sharing",
-      "expo-web-browser"
+      "expo-web-browser",
+      ["expo-notifications", { "color": "#14624d", "defaultChannel": "school-updates" }]
     ],
     "web": {
       "output": "single"

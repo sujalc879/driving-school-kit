@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { disconnectDatabase, withSchool } from "@ds/db";
 import { makeEnrollment, makeStudent, resetTestDb } from "@ds/db/test";
-import { FakePush } from "@ds/integrations/push";
 import { ReceiptNotFound, type ReceiptStore, receiptKey } from "@ds/integrations/storage";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-import { recordPush } from "../push.js";
+import { delivered } from "../push/fixtures.js";
 import { type ReceiptDependencies, renderReceipt } from "./jobs.js";
 import { type ReceiptQueue, sweepReceipts } from "./sweep.js";
 
@@ -310,13 +309,14 @@ it("releases a failed private read, fails once on exhaustion and sends only an o
     kind: "receipt_failed",
     source: { entity: "receipt_file", action: "receipt_failed", entityId: id, actorId: null },
   });
-  const fake = new FakePush();
-  await recordPush({ schoolId: job.schoolId, eventId: alert.id }, fake);
-  expect(fake.records.get(alert.id)).toEqual({
-    eventId: alert.id,
-    recipientId: ownerId,
-    kind: "receipt_failed",
-  });
+  expect(await delivered(job.schoolId, alert.id)).toEqual([
+    {
+      to: ownerId,
+      kind: "receipt_failed",
+      title: "Receipt needs attention",
+      body: expect.stringMatching(/^The PDF of receipt \S+ is not available\.$/),
+    },
+  ]);
 });
 
 it.each(["legacy", "invalid"] as const)(
@@ -448,11 +448,9 @@ it("blocks a misaddressed receipt alert before it reaches a trainer", async () =
       data: { schoolId, recipientId: trainer.id, sourceId: source.id, kind: "receipt_failed" },
     });
   });
-  const fake = new FakePush();
-  await recordPush({ schoolId, eventId: push.id }, fake);
-  expect(fake.records.size).toBe(0);
+  expect(await delivered(schoolId, push.id)).toEqual([]);
   const row = await withSchool(schoolId, (tx) =>
     tx.pushEvent.findUniqueOrThrow({ where: { id: push.id } }),
   );
-  expect(row.status).toBe("skipped");
+  expect(row).toMatchObject({ status: "skipped", reason: "not_for_recipient" });
 });

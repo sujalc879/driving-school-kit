@@ -10,6 +10,7 @@ import { Slot } from "expo-router";
 import { useEffect } from "react";
 import { AppState, Platform, Text } from "react-native";
 import { AuthProvider } from "../src/auth/context";
+import { PushRegistration } from "../src/push";
 import { styles } from "../src/ui/forms";
 
 const queryClient = new QueryClient({
@@ -20,6 +21,7 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <NetworkBanner />
+        <PushRegistration />
         <Slot />
       </AuthProvider>
     </QueryClientProvider>

@@ -4,21 +4,12 @@ import { now, today } from "@ds/shared/time";
 import { type JobsOptions, Queue, Worker } from "bullmq";
 import { z } from "zod";
 import { eachSchool, page, pages } from "./paging.js";
-import { claimable, pushSchema, recordPush } from "./push.js";
+import { expireSchools } from "./subscriptions.js";
 
 const schema = z.strictObject({ schoolId: z.uuid(), enrollmentId: z.uuid() });
 type Job = z.infer<typeof schema>;
 type Sink = {
-  add(
-    name: "push.send" | "schedule.generate",
-    data: Job | z.infer<typeof pushSchema>,
-    opts: JobsOptions,
-  ): Promise<unknown>;
-};
-type RecoveryQueue = Sink & {
-  getJob(
-    id: string,
-  ): Promise<{ name: string; data: unknown; isFailed(): Promise<boolean> } | undefined>;
+  add(name: "schedule.generate", data: Job, opts: JobsOptions): Promise<unknown>;
 };
 const retry = {
   attempts: 3,
@@ -33,6 +24,20 @@ export async function registerSchedule(queue: Queue) {
     { pattern: "0 19 * * *", tz: "UTC" },
     { name: "nightly", data: {}, opts: retry },
   );
+  // 19:15 UTC = 00:45 IST the next day.
+  await queue.upsertJobScheduler(
+    "subscription.expire",
+    { pattern: "15 19 * * *", tz: "UTC" },
+    { name: "subscription.expire", data: {}, opts: retry },
+  );
+}
+
+/** Redis can lose the nightly schedules while this worker is running. */
+export async function restoreSchedule(queue: Queue) {
+  const found = await Promise.all(
+    ["schedule.generate", "subscription.expire"].map((id) => queue.getJobScheduler(id)),
+  );
+  if (found.some((scheduler) => !scheduler)) await registerSchedule(queue);
 }
 export async function generateForEnrollment({ schoolId, enrollmentId }: Job) {
   return withSchool(schoolId, async (tx) => {
@@ -50,50 +55,6 @@ export async function generateForEnrollment({ schoolId, enrollmentId }: Job) {
       select: { id: true },
     });
     if (active) return generateSessions(tx, enrollmentId, "regenerate", null, at);
-  });
-}
-export async function recoverPushes(queue: RecoveryQueue) {
-  await eachSchool(async (schoolId) => {
-    const pending = await withSchool(schoolId, (tx) =>
-      tx.pushEvent.findMany({
-        where: claimable(now()),
-        take: 100,
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, status: true, claimedAt: true },
-      }),
-    );
-    for (const { id: eventId, status, claimedAt } of pending) {
-      // A retained job owns its stable ID. A database outage on the final
-      // attempt can leave its outbox row behind even after BullMQ gave up.
-      const job = await queue.getJob(eventId);
-      if (job) {
-        if (!(await job.isFailed())) continue;
-        const data = pushSchema.safeParse(job.data);
-        if (
-          job.name !== "push.send" ||
-          !data.success ||
-          data.data.schoolId !== schoolId ||
-          data.data.eventId !== eventId
-        ) {
-          console.warn("Push recovery job does not match the outbox event");
-          continue;
-        }
-        // Compare the exact claim we scanned. A concurrent claim, completion
-        // or skip must survive the trip to Redis. Keep the failed job intact.
-        await withSchool(schoolId, (tx) =>
-          tx.pushEvent.updateMany({
-            where: { id: eventId, status, claimedAt },
-            data: { status: "failed", claimedAt: null },
-          }),
-        );
-        continue;
-      }
-      await queue.add(
-        "push.send",
-        { schoolId, eventId },
-        { ...retry, jobId: eventId, removeOnComplete: true },
-      );
-    }
   });
 }
 export async function scheduleNightly(queue: Sink) {
@@ -187,8 +148,10 @@ export async function startSchedule() {
           z.strictObject({}).parse(job.data);
           return await scheduleNightly(queue);
         }
-        if (job.name === "push.send")
-          return await recordPush(pushSchema.parse(job.data), undefined, last);
+        if (job.name === "subscription.expire") {
+          z.strictObject({}).parse(job.data);
+          return await expireSchools();
+        }
         if (job.name !== "schedule.generate") throw Error();
         const data = schema.parse(job.data);
         try {
@@ -207,20 +170,18 @@ export async function startSchedule() {
     { connection },
   );
   worker.on("error", warn);
-  let scanning: Promise<void> | undefined;
-  function scan() {
-    scanning ??= recoverPushes(queue)
+  let checking: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    checking ??= restoreSchedule(queue)
       .catch(warn)
       .finally(() => {
-        scanning = undefined;
+        checking = undefined;
       });
-  }
-  scan();
-  const timer = setInterval(scan, 60000);
+  }, 60_000);
   return async () => {
     clearInterval(timer);
     await worker.close();
-    await scanning;
+    await checking;
     await queue.close();
   };
 }

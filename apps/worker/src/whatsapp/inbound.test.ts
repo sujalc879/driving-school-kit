@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { disconnectDatabase, type Prisma, withSchool } from "@ds/db";
 import { makeSignup, resetTestDb } from "@ds/db/test";
-import { FakePush } from "@ds/integrations/push";
 import { fakeWebhook } from "@ds/integrations/whatsapp";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it } from "vitest";
-import { recordPush } from "../push.js";
+import { delivered } from "../push/fixtures.js";
 import { type ConnectedSchool, connectedSchool, nextPhone } from "./fixtures.js";
 import { processCallback } from "./inbound.js";
 
@@ -277,10 +276,13 @@ it("reports a failure once and lets later proof of delivery replace it", async (
     kind: "message_failed",
     source: { entity: "message", entityId: first.id, actorId: null },
   });
-  const push = new FakePush();
-  await recordPush({ schoolId: school.schoolId, eventId: alert?.id ?? "" }, push);
-  expect([...push.records.values()]).toEqual([
-    { eventId: alert?.id, recipientId: school.ownerId, kind: "message_failed" },
+  expect(await delivered(school.schoolId, alert?.id ?? "")).toEqual([
+    {
+      to: school.ownerId,
+      kind: "message_failed",
+      title: "WhatsApp message needs attention",
+      body: `Lesson update for ${ravi.name}`,
+    },
   ]);
 
   // The owner asked for a resend, then Meta reports that the first one arrived after all.

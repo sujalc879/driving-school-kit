@@ -3,7 +3,7 @@ import { coursesSchema, studentsSchema, trainersSchema } from "@ds/shared/contra
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, Text, TextInput, View } from "react-native";
-import { useRows, useSearchTerm } from "../../../src/api/hooks/owner";
+import { useRows, useSearchTerm, useSettings } from "../../../src/api/hooks/owner";
 import { Choice, Choices, More, OwnerPage, State, ui } from "../../../src/owner/ui";
 import { Button, styles } from "../../../src/ui/forms";
 export default function Students() {
@@ -17,6 +17,7 @@ export default function Students() {
     [status, setStatus] = useState("");
   const [due, setDue] = useState(false),
     [archived, setArchived] = useState(false);
+  const readOnly = useSettings().data?.readOnly;
   const params = new URLSearchParams();
   const term = useSearchTerm(search);
   if (term) params.set("q", term);
@@ -67,7 +68,11 @@ export default function Students() {
         />
       )}
     >
-      <Button label="+ Add student" onPress={() => router.push("/(owner)/students/new")} />
+      <Button
+        label="+ Add student"
+        disabled={readOnly}
+        onPress={() => router.push("/(owner)/students/new")}
+      />
       <TextInput
         style={styles.input}
         placeholder="Search name or phone"

@@ -91,6 +91,8 @@ export async function paymentRoutes(app: FastifyInstance) {
       },
     },
     (req) =>
-      req.withSchool((tx) => paymentHistory(tx, req.params.id, req.query, actor(req.session).at)),
+      req.withSchool((tx) => paymentHistory(tx, req.params.id, req.query, actor(req.session).at), {
+        isolationLevel: "RepeatableRead",
+      }),
   );
 }

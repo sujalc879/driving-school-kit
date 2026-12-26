@@ -2,21 +2,36 @@ import {
   type AuthResult,
   authResponseSchema,
   type Platform,
+  type SupportView,
   signedInSchema,
 } from "@ds/shared/contract";
+import { SUPPORT_VIEW_ENDED } from "@ds/shared/errors";
 import { ApiError, type RequestApi } from "../api/client";
 
 export type Realm = "school" | "admin";
 export type SessionState =
   | { next: "restoring" | "signed_out" | "update_required" }
   | { next: "restore_failed"; message: string }
-  | AuthResult;
+  | (AuthResult & {
+      /** The school an admin is looking at. It lives in memory, so a reload returns to Admin. */
+      support?: SupportView;
+      /** The server ended the last view, so say why the admin screens are back. */
+      supportEnded?: true;
+    });
 
 export interface CredentialStore {
   read(): Promise<string | null>;
   write(value: string | null): Promise<void>;
   // All browser tabs acquire the same origin-wide lock for cookie mutations.
   lock<T>(operation: () => Promise<T>): Promise<T>;
+}
+
+const ownerPrefix = "/v1/owner/";
+/** Owner screens keep their addresses. The support view answers them in the owner's place. */
+function supportPath(path: string, support?: SupportView) {
+  return support && path.startsWith(ownerPrefix)
+    ? `/v1/admin/support/${support.id}/owner/${path.slice(ownerPrefix.length)}`
+    : path;
 }
 
 function authPath(realm: Realm, action: string) {
@@ -92,11 +107,35 @@ export class Sessions {
       }
       if (newIdentity || this.platform !== "web") await this.store.write(this.credential);
     }
+    // A renewed access token belongs to the same sign-in and keeps an open support view.
+    const support = this.state.next === "signed_in" ? this.state.support : undefined;
     if (newIdentity) {
       this.generation++;
       this.clearPrivateData();
     }
-    this.set(result);
+    this.set(!newIdentity && support ? { ...result, support } : result);
+  }
+
+  /** Switch between an admin's own screens and a school's. Nothing cached may cross over. */
+  private show(change: Pick<SessionState & { next: "signed_in" }, "support" | "supportEnded">) {
+    if (this.state.next !== "signed_in" || this.state.role !== "admin")
+      throw new Error("Please sign in");
+    const { support, supportEnded, ...signedIn } = this.state;
+    this.generation++;
+    this.clearPrivateData();
+    this.set({ ...signedIn, ...change });
+  }
+
+  enterSupport(support: SupportView) {
+    this.show({ support });
+  }
+
+  /** Leave the school. If the server can't be told now, the view still ends by itself. */
+  async leaveSupport() {
+    if (this.state.next !== "signed_in" || !this.state.support) return;
+    const { id } = this.state.support;
+    await this.request(`/v1/admin/support/${id}`, { method: "DELETE" }).catch(() => {});
+    if (this.state.next === "signed_in" && this.state.support?.id === id) this.show({});
   }
 
   async restore() {
@@ -175,11 +214,18 @@ export class Sessions {
     const session = this.state;
     if (session.next !== "signed_in") throw new Error("Please sign in");
     const generation = this.generation;
+    const address = supportPath(path, session.support);
     if (this.platform === "web") await this.checkIdentity();
     const send = async (accessToken: string) => {
-      const result = await this.call(path, { ...request, accessToken });
-      if (generation !== this.generation) throw new Error("Your session changed. Please reload.");
-      return result;
+      try {
+        const result = await this.call(address, { ...request, accessToken });
+        if (generation !== this.generation) throw new Error("Your session changed. Please reload.");
+        return result;
+      } catch (error) {
+        const ended = error instanceof ApiError && error.code === SUPPORT_VIEW_ENDED;
+        if (ended && generation === this.generation) this.show({ supportEnded: true });
+        throw error;
+      }
     };
     try {
       return await send(session.accessToken);
