@@ -26,7 +26,7 @@ These run outside your control and can block launch. Start them **before** writi
 | 3 | Publish a simple website with a **Privacy Policy** and **Terms** (including a data-processing section for schools) | Meta App Review and both app stores require public policy URLs | 2–3 days (have a lawyer review the DPDP parts) |
 | 4 | Request a **D-U-N-S number** for the company | Needed for organisation accounts at Google Play and Apple | up to ~30 days |
 | 5 | Create a **Meta Business portfolio** → start **business verification** | First step to becoming a Tech Provider (see RESEARCH_NOTES §1.2) | days to weeks |
-| 6 | Create a **Meta developer app** (type Business) and add the WhatsApp product. Note the test phone number Meta gives you | Lets M7 be developed against Meta's test number before App Review | 1 hour |
+| 6 | Create a **Meta developer app** (type Business), add the WhatsApp product and create a WhatsApp Embedded Signup configuration | Lets M7 connect your own Indian number before App Review (Meta's test number fails the app's Indian-number check) | 1 hour |
 | 7 | **Google Play Console**: organisation account | Avoids the 12-tester/14-day rule for personal accounts | after D-U-N-S |
 | 8 | **Apple Developer Program**: organisation | iOS release | after D-U-N-S |
 | 9 | **Expo** account (free to start) | EAS builds and push | 10 min |
@@ -256,7 +256,7 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 
 ### M7 · WhatsApp
 
-**Before you start:** Meta developer app with the WhatsApp product, its test number, and your own phone added as a test recipient. Put the app ID, secret, Embedded Signup configuration ID and webhook verify token in your local `.env`. Expose the API with a tunnel (e.g. `cloudflared tunnel --url http://localhost:4000`) and set the webhook URL in the Meta app.
+**Before you start:** a Business-type Meta developer app with the WhatsApp product and a WhatsApp Embedded Signup configuration, plus an Indian number of your own. The app connects numbers only through Embedded Signup and accepts only Indian numbers, so Meta's test number won't work. Put the app ID, secret, configuration ID and webhook verify token in `.env.meta`, which git ignores, not in `.env`. Expose the API with a tunnel (e.g. `cloudflared tunnel --url http://localhost:4000`) and set the webhook URL in the Meta app. The M7 plan's "Separate live acceptance" gives the exact steps.
 
 **Scope**
 - `@ds/integrations/whatsapp` (Meta driver + fake).
@@ -270,11 +270,11 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 
 **You check**
 - With `WHATSAPP_DRIVER=fake`, the full test suite passes offline.
-- With the Meta driver and the test number: tick a lesson for a student whose phone is yours, and the WhatsApp message arrives about 60 s later.
+- With the Meta driver and your own connected number: tick a lesson for a student whose phone is yours, and the WhatsApp message arrives about 60 s later.
 - Reply "STOP": the student shows "Opted out", and the next tick creates a `skipped` row.
 - A request with a wrong webhook signature gets 401, and nothing is stored.
 - **Then record the App Review screencast** (connect WhatsApp, then a message arriving) and submit App Review + access verification in the Meta app dashboard.
-- **M7 is not ready for real schools** until its plan records both the Android walkthrough (`docs/ANDROID.md`) and the Meta test above. Keep `WHATSAPP_DRIVER=fake` everywhere until then. Use `meta` only on your own computer for that test, with Meta's test number and your own phone.
+- **M7 is not ready for real schools** until its plan records both the Android walkthrough (`docs/ANDROID.md`) and the Meta test above. Keep `WHATSAPP_DRIVER=fake` everywhere until then. Use `meta` only on your own computer for that test, with your own number and your own phone.
 
 ### M8 · Push, subscriptions, admin panel
 

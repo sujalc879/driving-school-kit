@@ -24,7 +24,9 @@ Demonstrate this first with two synthetic schools, a simulated connection and si
 - [x] (2026-12-25 02:21 IST) Step 7, web. Added the local-only helper `apps/worker/src/whatsapp/demo.ts` and ran the whole web walkthrough in Chromium on a fresh disposable pair (see Artifacts). It found one layout defect, now fixed: long choices ran off a 360 px screen. Updated `README.md`, `docs/ANDROID.md` and `docs/ARCHITECTURE.md`. Reviewed the whole change against the Code Review Rules, which found and fixed one lost STOP (see Surprises). `pnpm verify` passed 420 tests: 29 shared, 25 integrations, 59 app, 84 DB, 102 API and 121 worker. All 41 deliberate faults from Steps 6 and 7 fail a named test. The production builds and an Android bundle compile. The bundle holds the browser handoff and not Meta's script.
 - [x] (2026-12-25 02:41 IST) Merged to `main` in pull request 10. Its checks pass, so `main` is green again.
 - [x] (2026-12-25 10:33 IST) Step 7, Android. Ran the DrivingSchoolTest walkthrough on the owner's Mac in Expo Go 58.0.7, from `307877c`, with a fresh disposable pair, the real clock and the fake drivers (see Artifacts). The handoff in the emulator's test browser, the owner test, delivery, resend, STOP and the touch targets passed. Back from that browser opened Expo Go's own home, so the return used Recents (see Surprises). Changed `docs/ANDROID.md` and this plan. `pnpm verify` passed 420 tests. The real Meta test below is still open, so `WHATSAPP_DRIVER` stays `fake`.
-- [ ] (2026-12-24 23:52 IST) Record live acceptance separately when a test account, suitable recipient and explicit authorization are available. Keep App Review recording and submission separate.
+- [x] (2026-12-25 12:06 IST) Prepared live acceptance on the owner's Mac, with the company's new SIM connecting by coexistence (see Decision Log). Added `packages/db/seed/live.ts`, which creates one school with no students and refuses any other environment. Created the loopback-only containers `ds-live-postgres` (54349) and `ds-live-redis` (63819), applied eight migrations, and wrote a gitignored `.env.meta` and the live school. Installed `cloudflared`. A local smoke test with placeholder Meta IDs passed: health, a verify handshake that answers 200 or 403, and 401 for a wrong or missing signature with nothing stored. Nothing was sent to Meta.
+- [x] (2026-12-26 10:02 IST) Read Meta's current pages for the live test (see Surprises) and ran the web app and the API on one local HTTPS address, with the live driver and placeholder Meta IDs. Sign-in, a full reload and the WhatsApp page worked in Chromium. A missing or wrong signature got 401 and stored nothing. No tunnel was opened and nothing was sent to Meta.
+- [ ] (2026-12-24 23:52 IST) Run live acceptance as described in Validation and Acceptance, once the owner has the Meta app and has filled in `.env.meta`. Keep App Review recording and submission separate.
 
 ## Surprises & Discoveries
 
@@ -61,6 +63,17 @@ On DrivingSchoolTest, Back from the browser closed it and opened Expo Go's own h
 The emulator's only browser is WebView Browser Tester 124. It has no Custom Tabs, the in-app browser view that `expo-web-browser` prefers, but `openBrowserAsync` still opened it at the exact address. Its address bar kept that address while the page moved to sign-in and back, so the sign-in address could not be read on Android. `continues to WhatsApp settings only for an owner who came from that page` in `apps/app/src/auth/screens.test.ts` covers its fixed keyword.
 
 25 Dec 2026 is the seed's demo holiday, so every tick on Android was an extra lesson through the owner override. A second extra lesson on the same day first asks "Record another lesson in this class?". The tick meant to leave a lesson message waiting for STOP opened that prompt, and `demo.ts stop` ran before **Confirm second lesson** was tapped. No lesson message was waiting when STOP arrived, so the Android run did not check that STOP cancels one. The web walkthrough and `honors %s once and cancels only what has not been sent` in `apps/worker/src/whatsapp/inbound.test.ts` cover it. The confirmed lesson after STOP was skipped.
+
+Meta's test number cannot run the live test that `docs/BUILD_GUIDE.md` first described. The code connects a sender only through Embedded Signup, and `verify()` refuses a number that is not Indian (`packages/integrations/src/whatsapp/meta.ts`, `packages/shared/src/phone.ts`). Meta's test numbers are usually US numbers. The demo seed's students are also opted in with valid-looking `+9199999…` numbers, so a live run must never use the demo schools.
+
+Meta's pages, read on 26 Dec 2026, change the live test:
+
+- The popup can't connect a number that is on the WhatsApp Business app until App Review gives the app Advanced Access (codes 2655111, 3441107 and 3441126 in Meta's [list of sign-up errors](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/errors)). Coexistence therefore can't be part of the first live test.
+- The popup refuses an account in the business portfolio that owns the app (3441128), so the test school needs its own portfolio. One person can create two.
+- The page that opens the popup must use HTTPS, and its domain must be listed under Allowed domains and Valid OAuth redirect URIs. Meta doesn't support a page on `http://localhost`.
+- Once the app is published, the popup shows only permissions with Advanced Access. An unpublished app may miss real webhooks.
+- The pages contradict each other on what happens before App Review when someone with a role on the app connects another business's account. Some say that it works, others that the calls get error 200. Only a real try can show it.
+- Meta retired access verification on 9 Oct 2026.
 
 ## Decision Log
 
@@ -111,6 +124,10 @@ The emulator's only browser is WebView Browser Tester 124. It has no Custom Tabs
 **2026-12-25 · Say why the owner test failed.** `whatsappStateSchema` gained `testReason`, so the screen can explain a hidden number, the school's own number or an expired phrase.
 
 **2026-12-25 · Owner instruction.** M7 is merged but not ready for real schools. Keep `WHATSAPP_DRIVER=fake` everywhere until the Android walkthrough and the real Meta test are both done and ticked in Progress. The Meta test itself needs `meta`, but only on the owner's computer, with Meta's test number and their own phone.
+
+**2026-12-25 · Owner decision.** Run live acceptance with the company's new SIM, which already runs the WhatsApp Business app, connected by coexistence. This replaces Meta's test number in the instruction above (see Surprises). The SIM becomes the company's own test sender and is no longer reserved for a school's fresh number flow. Because a number serves one business (RESEARCH_NOTES §1.1), it can't later send for a school. The run uses its own containers, a gitignored `.env.meta` and a school with no students, so a real message can reach only a student the owner adds.
+
+**2026-12-26 · Owner decision.** Run live acceptance with a second Indian SIM that is not on WhatsApp, connected with **Use a new number that is not on WhatsApp**. This replaces the company SIM above, which Meta can't connect by coexistence before App Review (see Surprises). The company SIM stays on the WhatsApp Business app for the coexistence check after App Review. The second SIM can't be used in WhatsApp while it is connected, and Meta doesn't let anyone delete a number within 30 days of its last paid message.
 
 ## Outcomes & Retrospective
 
@@ -328,7 +345,38 @@ Expect Connected without releasing Diya's skipped row. For Aarav Demo tick once,
 
 **DrivingSchoolTest.** Start with a new pair and seed. Follow `docs/ANDROID.md`. Run `scripts/android-emulator.sh run` in a persistent session, verify `scripts/android-emulator.sh status` reports DrivingSchoolTest at emulator-5580, then use `scripts/android-emulator.sh open 4104 8084`. Every Android command goes through that helper. Never enumerate devices, select USB, change another forward, use Expo's Android launcher or access a personal device. As the demo owner verify the browser handoff, safe sign-in and refresh after return. If no compatible browser exists on this emulator, verify the fallback and separately exercise the web step on localhost, recording the missing handoff. Repeat the delivery, resend and opt-out walkthrough with the fresh data. Inspect small-screen labels and touch targets. Sign out. No physical-device testing without fresh explicit authorization for necessary final acceptance.
 
-**Separate live acceptance.** Follow `docs/BUILD_GUIDE.md` M7 when specifically authorized. The company needs its Meta business portfolio, developer app with WhatsApp, test sender, authorized WhatsApp-enabled test recipient, Embedded Signup configuration, webhook configuration and private secrets. Keep the new SIM unused if reserved for a school's fresh number flow. Confirm available permissions, registration mechanics, supported test templates, media examples, billing signal, challenge reply and callback behavior in the authorized test environment. Do not bypass the gate to accommodate test account limits. Only after authorization for the precise recipient and external actions, verify the callback over HTTPS, tick once, observe delivery after about 60 seconds, reply STOP and verify the next tick is skipped. Capture no secrets. Track App Review recording, submission and access verification separately. A local walkthrough cannot establish live delivery.
+**Separate live acceptance.** Run it only on the owner's Mac. Each external action needs the owner's authorization: the tunnel, connecting the number, creating the templates, the payment method and real messages to the owner's own phone. A second Indian SIM that is not on WhatsApp connects as a new number (see Decision Log). Never use the demo schools, whose students are opted in with valid-looking numbers. Do not bypass the gate. Capture no secrets, codes, phone numbers or Meta IDs.
+
+In Meta the owner uses the company's business portfolio. They create an app with the use case **Connect with customers through WhatsApp**, accept the Tech Provider terms and create a WhatsApp Embedded Signup configuration under Facebook Login for Business. They put the app ID, app secret and configuration ID in `.env.meta`, which git ignores. That file also sets `WHATSAPP_DRIVER=meta`, the live container addresses, an empty `CLOCK_OVERRIDE`, local storage and fake push. Loaded before `.env`, its values win. The app stays unpublished until the number is connected (see Surprises).
+
+Before anyone buys a SIM or adds a payment method, the owner opens the popup from **Embedded Signup Builder** in Meta's App Dashboard, checks that it reaches the screen that asks for a number, and closes it there. If Meta refuses, business verification and App Review come before this test.
+
+One HTTPS address serves the whole test. `.data/live/gateway.mjs`, which git ignores, serves a built copy of the web app and forwards only `/v1/auth/`, `/v1/owner/` and `/v1/webhooks/whatsapp` to the API. Admin, trainer and health paths answer 404. Never expose the Expo dev server.
+
+```sh
+# Once: isolated loopback containers with persistent volumes, then the schema and the school
+docker run -d --name ds-live-postgres -p 127.0.0.1:54349:5432 -v ds-live-postgres:/var/lib/postgresql/data \
+  -v "$PWD/docker/postgres/init:/docker-entrypoint-initdb.d:ro" -e POSTGRES_PASSWORD="$(openssl rand -hex 32)" postgres:17-alpine
+docker run -d --name ds-live-redis -p 127.0.0.1:63819:6379 -v ds-live-redis:/data redis:7-alpine redis-server --appendonly yes
+pnpm exec dotenv -e .env.meta -e .env -- pnpm db:migrate
+mkdir -p -m 700 .data/live
+pnpm exec dotenv -e .env.meta -e .env -- pnpm --filter @ds/db exec tsx seed/live.ts create > .data/live/owner.json
+# Each session: the containers, the tunnel, a web copy for its address, the API and worker, and the gateway
+docker start ds-live-postgres ds-live-redis
+cloudflared tunnel --url http://localhost:8443
+export LIVE_URL=https://example.trycloudflare.com   # the address that cloudflared printed
+EXPO_PUBLIC_API_URL=$LIVE_URL pnpm --filter @ds/app exec expo export --platform web --clear --output-dir "$PWD/.data/live/web"
+APP_URL=$LIVE_URL pnpm exec dotenv -e .env.meta -e .env -- turbo run dev --filter=@ds/api --filter=@ds/worker --ui=stream
+node .data/live/gateway.mjs .data/live/web 8443 4000
+# At any time: statuses and counts only
+pnpm exec dotenv -e .env.meta -e .env -- pnpm --filter @ds/db exec tsx seed/live.ts inspect
+```
+
+Enter the tunnel address in the Meta app under Allowed domains and Valid OAuth redirect URIs. Set the webhook to the same address plus `/v1/webhooks/whatsapp`, with the verify token from `.env.meta`, and subscribe to the `messages` field. A quick tunnel gets a new address each time it starts, so the web copy and these settings change with it. Whether Meta accepts such an address is unconfirmed. Stop the tunnel after each session.
+
+Open the tunnel address and sign in with `.data/live/owner.json`. In **Settings → WhatsApp**, choose **Use a new number that is not on WhatsApp**, enter a six-digit PIN and write it down. In the popup pick or create a portfolio other than the one that owns the app, enter the SIM's number, confirm it by SMS or call, and press the last button instead of closing the window. Then send one ordinary WhatsApp message to the number and look for it with `inspect`. If it doesn't arrive, publish the app and send another. Wait for five approved templates, which can take a day, and add a payment method in WhatsApp Manager. That first choice is permanent for the account. Meta doesn't document what `primary_funding_id` holds for prepaid UPI money, so prefer a card. Start the owner test and send the phrase from the owner's personal WhatsApp within ten minutes. The status must turn Connected. Then add a test student with the owner's personal number, an adult birth date and WhatsApp consent. Its welcome message is the first student message. Tick one lesson and expect the message on the phone about 60 seconds later, then Delivered and Read. Reply STOP last, because it is permanent: expect Opted out and a skipped next tick. A wrong signature sent to the tunnel must get 401 with nothing stored. Record no payments, because receipts need S3 with the Meta driver. Afterwards stop the tunnel and the app and record the result here.
+
+The unconfirmed Meta facts in Outcomes come first, except coexistence, which waits for App Review. If the coexistence event has no phone number ID, the page says "Meta did not return a phone number", and the server will have to look the number up. Track App Review recording and submission separately. A local walkthrough cannot establish live delivery.
 
 ## Idempotence and Recovery
 
@@ -491,3 +539,5 @@ Define `Consent` structurally in shared code without importing the database pack
 Extend `whatsapp_accounts` with `generation_id uuid`, `driver text`, `billing_status text`, `test_passed_at` and `health_due_at`. Use the verified signup attempt as the generation. Bind test attempts to this generation. Store the verified business ID alongside the student identity as `students.wa_waba_id text`. Preserve old opt-outs across reconnect. Extend `messages` with nullable `generation_id uuid`, `recipient_digest text`, `template_version integer`, `attempt_no integer`, `retry_of_id uuid`, `client_request_id uuid`, `claim_id uuid`, `claimed_at`, `dispatch_started_at` and `uncertain_at`. Enforce composite references for generation and previous message, unique school/request and school/predecessor pairs, paired claim columns and indexes for recovery. Use only `m7_tick`, `m7_payment` and `m7_admission` for dispatchable student rows, plus a separate tightly checked `m7_owner_test` for the fixed reply. Leave older columns, statuses and historical keys intact. Extend `push_events_kind_check` with `message_failed` and `whatsapp_action_needed`.
 
 **Dependencies and configuration.** Only proposed new production package is SDK-matched `expo-web-browser`, already approved. Use the Meta browser SDK only on the live web page. Reuse Node fetch and crypto, Zod, BullMQ, existing storage, Playwright, Expo Crypto and TanStack Query. Use existing `WHATSAPP_DRIVER`, `META_APP_ID`, `META_APP_SECRET`, `META_ES_CONFIG_ID`, `META_GRAPH_VERSION`, `META_WEBHOOK_VERIFY_TOKEN`, `DATA_ENCRYPTION_KEY`, `APP_URL`, `PUSH_DRIVER` and `STORAGE_DRIVER`. Forward only required server variables to each process. Supply the native handoff URL via `whatsappStateSchema.webUrl`, derived server-side from the validated `APP_URL` and the fixed `/settings/whatsapp` path, never a credential. If a new setting is necessary, document its exact name and safe placeholder in `.env.example` and this plan before use. No live secret is required for offline tests.
+
+**Note, 2026-12-26.** The live test now connects a second SIM as a new number, through one HTTPS address. Meta's current pages rule out coexistence before App Review and a sign-up page without HTTPS.
