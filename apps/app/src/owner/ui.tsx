@@ -63,7 +63,6 @@ export function OwnerPage({
       }
     >
       <State query={settings} />
-      {settings.data?.readOnly && <Notice message="This school is read-only" />}
       {settings.data && children}
     </Page>
   );

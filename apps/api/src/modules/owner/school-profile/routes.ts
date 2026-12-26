@@ -2,8 +2,13 @@ import { permissions } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
-import { emptyQuerySchema, schoolProfileSchema, updateSchoolProfileSchema } from "./schema.js";
-import { renameSchool, schoolProfile } from "./service.js";
+import {
+  emptyQuerySchema,
+  schoolAccessSchema,
+  schoolProfileSchema,
+  updateSchoolProfileSchema,
+} from "./schema.js";
+import { renameSchool, schoolAccess, schoolProfile } from "./service.js";
 
 export async function ownerSchoolProfileRoutes(app: FastifyInstance) {
   const api = app.withTypeProvider<ZodTypeProvider>();
@@ -16,6 +21,12 @@ export async function ownerSchoolProfileRoutes(app: FastifyInstance) {
       schema: { querystring: emptyQuerySchema, response: { 200: schoolProfileSchema } },
     },
     (req) => req.withSchool((tx) => schoolProfile(tx, now())),
+  );
+
+  api.get(
+    "/v1/owner/access",
+    { config, schema: { querystring: emptyQuerySchema, response: { 200: schoolAccessSchema } } },
+    (req) => req.withSchool((tx) => schoolAccess(tx, now())),
   );
 
   api.patch(

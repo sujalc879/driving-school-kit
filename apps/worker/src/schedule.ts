@@ -4,6 +4,7 @@ import { now, today } from "@ds/shared/time";
 import { type JobsOptions, Queue, Worker } from "bullmq";
 import { z } from "zod";
 import { eachSchool, page, pages } from "./paging.js";
+import { expireSchools } from "./subscriptions.js";
 
 const schema = z.strictObject({ schoolId: z.uuid(), enrollmentId: z.uuid() });
 type Job = z.infer<typeof schema>;
@@ -23,6 +24,20 @@ export async function registerSchedule(queue: Queue) {
     { pattern: "0 19 * * *", tz: "UTC" },
     { name: "nightly", data: {}, opts: retry },
   );
+  // 19:15 UTC = 00:45 IST the next day.
+  await queue.upsertJobScheduler(
+    "subscription.expire",
+    { pattern: "15 19 * * *", tz: "UTC" },
+    { name: "subscription.expire", data: {}, opts: retry },
+  );
+}
+
+/** Redis can lose the nightly schedules while this worker is running. */
+export async function restoreSchedule(queue: Queue) {
+  const found = await Promise.all(
+    ["schedule.generate", "subscription.expire"].map((id) => queue.getJobScheduler(id)),
+  );
+  if (found.some((scheduler) => !scheduler)) await registerSchedule(queue);
 }
 export async function generateForEnrollment({ schoolId, enrollmentId }: Job) {
   return withSchool(schoolId, async (tx) => {
@@ -133,6 +148,10 @@ export async function startSchedule() {
           z.strictObject({}).parse(job.data);
           return await scheduleNightly(queue);
         }
+        if (job.name === "subscription.expire") {
+          z.strictObject({}).parse(job.data);
+          return await expireSchools();
+        }
         if (job.name !== "schedule.generate") throw Error();
         const data = schema.parse(job.data);
         try {
@@ -151,8 +170,18 @@ export async function startSchedule() {
     { connection },
   );
   worker.on("error", warn);
+  let checking: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    checking ??= restoreSchedule(queue)
+      .catch(warn)
+      .finally(() => {
+        checking = undefined;
+      });
+  }, 60_000);
   return async () => {
+    clearInterval(timer);
     await worker.close();
+    await checking;
     await queue.close();
   };
 }

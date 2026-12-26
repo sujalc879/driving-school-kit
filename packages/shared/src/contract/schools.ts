@@ -59,5 +59,13 @@ export const createSchoolResponseSchema = z.strictObject({
 });
 export const updateSchoolProfileSchema = z.strictObject({ name });
 export const schoolProfileSchema = z.strictObject({ name: z.string(), readOnly: z.boolean() });
+/** Why an owner can't make changes. A separate answer, because installed apps refuse new fields. */
+export const schoolAccessSchema = z.strictObject({
+  readOnly: z.boolean(),
+  reason: z.enum(["expired", "suspended"]).nullable(),
+  /** The last day the plan covered, once it has passed. */
+  lastUsableDate: expiryDate,
+});
 export type SchoolSummary = z.infer<typeof schoolSummarySchema>;
 export type SchoolProfile = z.infer<typeof schoolProfileSchema>;
+export type SchoolAccess = z.infer<typeof schoolAccessSchema>;

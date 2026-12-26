@@ -4,7 +4,7 @@ import { useChecklist, useClassroom } from "../api/hooks/trainer";
 import { State } from "../owner/ui";
 import { Notice, Page } from "../ui/forms";
 import { ChangeForm } from "./change-form";
-import { Back } from "./common";
+import { Back, ReadOnlyNotice } from "./common";
 
 export default function Reschedule() {
   const { enrollmentId, sessionId } = useLocalSearchParams<{
@@ -27,7 +27,7 @@ function Editor({ id, sessionId, owner }: { id: string; sessionId: string; owner
   const query = useChecklist(id);
   const item = query.data?.sessions.find((s) => s.sessionId === sessionId);
   if (!query.data || query.error) return <State query={query} />;
-  if (query.data.readOnly) return <Notice message="This school is read-only" />;
+  if (query.data.readOnly) return <ReadOnlyNotice owner={owner} />;
   if (item?.status !== "scheduled") return <Notice message="This class is no longer scheduled." />;
   return (
     <ChangeForm

@@ -76,6 +76,13 @@ export function Call({ phone }: { phone: string }) {
     </>
   );
 }
+const readOnly = "This school is read-only";
+/** The owner reads the reason in the banner above. A trainer learns only what it means for them. */
+export function ReadOnlyNotice({ owner = false }: { owner?: boolean }) {
+  const meaning =
+    "You can see your classes, but you can't record lessons or changes. Ask the school owner.";
+  return <Notice message={owner ? readOnly : `${readOnly}. ${meaning}`} />;
+}
 export function Back({ owner = false }: { owner?: boolean }) {
   const router = useRouter();
   return (

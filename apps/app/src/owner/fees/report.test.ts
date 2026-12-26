@@ -170,7 +170,6 @@ async function click(label: string, twice = false) {
 }
 it("defaults to the server month and separates voids, zero days and financial quarters", async () => {
   await render();
-  expect(container.textContent).toContain("This school is read-only");
   expect(container.textContent).toContain("01 Apr 2026 – 30 Apr 2026");
   expect(container.textContent).toContain("1 valid receipt₹1,750Cash₹0UPI₹1,750");
   expect(container.textContent).toContain("Diya");

@@ -75,7 +75,6 @@ export default function Home() {
       {school.data && (
         <>
           <Text style={styles.heading}>{school.data.name}</Text>
-          {school.data.readOnly && <Notice message="This school is read-only" />}
           <NotificationCard />
           <CollectionTiles query={collections} />
           <WhatsappSummary readOnly={school.data.readOnly} />

@@ -7,7 +7,7 @@ import { useToday } from "../../src/api/hooks/trainer";
 import { AccountActions } from "../../src/auth/account-actions";
 import { More, State } from "../../src/owner/ui";
 import { NotificationCard, NotificationSetting } from "../../src/push";
-import { Call, look, Progress } from "../../src/trainer/common";
+import { Call, look, Progress, ReadOnlyNotice } from "../../src/trainer/common";
 import { Button, Notice, Page, styles } from "../../src/ui/forms";
 
 function Appointment({ item, readOnly }: { item: ClassCard; readOnly: boolean }) {
@@ -72,7 +72,7 @@ export default function Today() {
           onPress={() => router.push("/(trainer)/my-students")}
         />
       </View>
-      {rows.first?.readOnly && <Notice message="This school is read-only" />}
+      {rows.first?.readOnly && <ReadOnlyNotice />}
       <NotificationCard />
       <State query={rows} empty="No classes today." />
       {!rows.error &&
