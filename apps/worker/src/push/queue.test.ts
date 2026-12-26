@@ -4,7 +4,8 @@ import { makePhone, resetTestDb } from "@ds/db/test";
 import { FakePush } from "@ds/integrations/push";
 import { now } from "@ds/shared/time";
 import { Queue } from "bullmq";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { plainSchool } from "../whatsapp/fixtures.js";
 import { addEvent, readEvent } from "./fixtures.js";
 import { startPush } from "./queue.js";
@@ -33,6 +34,7 @@ it("sends waiting events on start and puts a refusal straight into the failed jo
   driver.refuse.set("owner-phone", "InvalidCredentials");
   const name = `push-test-${randomUUID()}`;
   const queue = new Queue(name, { connection: { url: process.env.REDIS_URL } });
+  const errors = vi.spyOn(log, "error");
   const stop = await startPush(driver, name);
   try {
     await expect.poll(() => queue.getFailedCount(), { timeout: 5_000 }).toBe(1);
@@ -48,9 +50,17 @@ it("sends waiting events on start and puts a refusal straight into the failed jo
       name: "push.send",
       data: { schoolId, eventId: bad },
       attemptsMade: 1,
-      failedReason: "Push was refused",
+      failedReason: "push job failed",
     });
     expect(JSON.stringify(failed?.asJSON())).not.toMatch(/owner-phone|InvalidCredentials/);
+    // We learn about both, each once. The refused push says why.
+    expect(errors.mock.calls.map(([event]) => event).sort()).toEqual([
+      "job_failed",
+      "whatsapp_action_needed",
+    ]);
+    const [, about, cause] = errors.mock.calls.find(([event]) => event === "job_failed") ?? [];
+    expect(about).toEqual({ queue: "push", job: "push.send", attempt: 1, schoolId, recordId: bad });
+    expect(cause).toMatchObject({ code: "InvalidCredentials" });
     // A finished job leaves nothing behind.
     expect(await queue.getJob(good)).toBeUndefined();
   } finally {

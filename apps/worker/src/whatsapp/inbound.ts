@@ -96,6 +96,6 @@ export async function processCallback(
           },
         }),
       );
-    throw new Error("WhatsApp event failed");
+    throw new Error("WhatsApp event failed", { cause: error });
   }
 }

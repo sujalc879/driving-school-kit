@@ -2,6 +2,7 @@ import { type ReportExport, withSchool } from "@ds/db";
 import { type ExportStore, exportKey, exportStore } from "@ds/integrations/storage";
 import { formatSchema, reportJobSchema } from "@ds/shared/contract";
 import type { Queue } from "bullmq";
+import { log } from "../log.js";
 import { eachSchool, pageSize, pages } from "../paging.js";
 import { failReport, inspectExport, staleBefore } from "./jobs.js";
 
@@ -29,7 +30,7 @@ async function recover(queue: ReportQueue, schoolId: string, row: Row, at: Date)
     data.data.schoolId !== schoolId ||
     data.data.exportId !== row.id
   ) {
-    console.warn("Report recovery job does not match the outbox request");
+    log.warn("job_mismatch", { queue: "reports", schoolId, recordId: row.id });
     return;
   }
   await failReport(job, row, at);
@@ -71,7 +72,7 @@ export async function sweepReports(
   storage: (schoolId: string) => ExportStore = exportStore,
 ) {
   const before = staleBefore(at);
-  let retry = false;
+  const errors: unknown[] = [];
   await eachSchool(async (schoolId) => {
     await withSchool(schoolId, async (tx) => {
       await tx.reportExport.updateMany({
@@ -97,9 +98,9 @@ export async function sweepReports(
       async (row) => {
         try {
           await cleanup(row, storage(schoolId), at);
-        } catch {
+        } catch (error) {
           // An unavailable or damaged file must not starve other deletions or dispatch.
-          retry = true;
+          errors.push(error);
         }
       },
     );
@@ -121,11 +122,11 @@ export async function sweepReports(
       async (row) => {
         try {
           await recover(queue, schoolId, row, at);
-        } catch {
-          retry = true;
+        } catch (error) {
+          errors.push(error);
         }
       },
     );
   });
-  if (retry) throw Error("Report recovery incomplete");
+  if (errors.length) throw new AggregateError(errors, "Report recovery incomplete");
 }

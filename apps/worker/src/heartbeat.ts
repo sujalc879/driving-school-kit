@@ -1,5 +1,6 @@
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { queueWarning, runJob } from "./run-job.js";
 
 const heartbeat = "heartbeat";
 const payloadSchema = z.strictObject({});
@@ -32,20 +33,21 @@ export async function startHeartbeat(queueName = heartbeat, every = 30_000) {
       retryStrategy: (attempt: number) => (attempt <= 3 ? 250 * attempt : null),
     },
   });
-  queue.on("error", () => console.error("Heartbeat queue error"));
+  const warn = queueWarning("heartbeat");
+  queue.on("error", warn);
 
   try {
     await registerHeartbeat(queue, every);
     const worker = new Worker<unknown, void>(
       queueName,
-      async (job) => {
-        if (job.name !== heartbeat) throw new Error("Unexpected heartbeat job name");
-        payloadSchema.parse(job.data);
-        console.info("heartbeat processed");
-      },
+      (job) =>
+        runJob("heartbeat", job, async () => {
+          if (job.name !== heartbeat) throw new Error("Unexpected heartbeat job name");
+          payloadSchema.parse(job.data);
+        }),
       { connection },
     );
-    worker.on("error", () => console.error("Heartbeat worker error"));
+    worker.on("error", warn);
     return { queue, worker };
   } catch (error) {
     await queue.close();

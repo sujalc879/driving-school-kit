@@ -3,7 +3,9 @@ import { isSchoolReadOnly } from "@ds/shared/schools";
 import { now, today } from "@ds/shared/time";
 import { type JobsOptions, Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { log } from "./log.js";
 import { eachSchool, page, pages } from "./paging.js";
+import { queueWarning, runJob } from "./run-job.js";
 import { expireSchools } from "./subscriptions.js";
 
 const schema = z.strictObject({ schoolId: z.uuid(), enrollmentId: z.uuid() });
@@ -130,7 +132,7 @@ export async function startSchedule() {
         registered || attempt <= 3 ? Math.min(attempt * 250, 5000) : null,
     },
   });
-  const warn = () => console.error("Classroom queue unavailable");
+  const warn = queueWarning("classroom");
   queue.on("error", warn);
   try {
     await registerSchedule(queue);
@@ -141,9 +143,8 @@ export async function startSchedule() {
   }
   const worker = new Worker<unknown>(
     "classroom",
-    async (job) => {
-      const last = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
-      try {
+    (job) =>
+      runJob("classroom", job, async (last) => {
         if (job.name === "nightly") {
           z.strictObject({}).parse(job.data);
           return await scheduleNightly(queue);
@@ -163,17 +164,14 @@ export async function startSchedule() {
           }
           throw error;
         }
-      } catch {
-        throw Error("Classroom job failed");
-      }
-    },
+      }),
     { connection },
   );
   worker.on("error", warn);
   let checking: Promise<void> | undefined;
   const timer = setInterval(() => {
     checking ??= restoreSchedule(queue)
-      .catch(warn)
+      .catch((error) => log.warn("scan_failed", { queue: "classroom" }, error))
       .finally(() => {
         checking = undefined;
       });

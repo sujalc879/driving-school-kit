@@ -54,9 +54,8 @@ export async function receiptLink(
     // Local files have no public address. Only a simulation may continue without one.
     if (driver.name !== "fake") throw Error("Receipt storage has no public links");
     return "https://example.invalid/receipt.pdf";
-  } catch {
-    // Storage errors can contain private keys and signed addresses.
-    throw new ReceiptUnavailable();
+  } catch (cause) {
+    throw new ReceiptUnavailable("Receipt is unavailable", { cause });
   }
 }
 

@@ -2,6 +2,7 @@ import { noJson, type Prisma, withSchool } from "@ds/db";
 import { deadPhone, type PushDriver } from "@ds/integrations/push";
 import { now } from "@ds/shared/time";
 import { z } from "zod";
+import { log } from "../log.js";
 import { eachSchool, pageSize } from "../paging.js";
 import { forgetPhones } from "./deliver.js";
 
@@ -32,6 +33,7 @@ async function checkSchool(driver: PushDriver, schoolId: string, at: Date) {
     const receipts = await driver.receipts(
       events.flatMap((event) => event.tickets.map(({ ticket }) => ticket)),
     );
+    const refusals: { recordId: string; code: string }[] = [];
     await withSchool(schoolId, async (tx) => {
       for (const { id, tickets, recordedAt } of events) {
         const sentAt = recordedAt ?? at;
@@ -45,7 +47,7 @@ async function checkSchool(driver: PushDriver, schoolId: string, at: Date) {
         // It failed only if no phone got it and no answer is still missing.
         const refused = errors.find((e) => e.error !== deadPhone);
         const failed = !!refused && errors.length === answers.length;
-        if (refused) console.error(`Push receipt: ${refused.error}`);
+        if (refused) refusals.push({ recordId: id, code: refused.error });
         await tx.pushEvent.updateMany({
           where: { id, status: "recorded" },
           data: failed
@@ -58,6 +60,8 @@ async function checkSchool(driver: PushDriver, schoolId: string, at: Date) {
         });
       }
     });
+    // Expo reports wrong credentials only here, and they concern every school.
+    for (const refusal of refusals) log.error("push_refused", { ...refusal, schoolId });
     if (rows.length < pageSize) return;
     cursor = rows.at(-1)?.id;
   }
@@ -65,14 +69,12 @@ async function checkSchool(driver: PushDriver, schoolId: string, at: Date) {
 
 /** Ask Expo what became of earlier pushes, and forget the phones that are gone. */
 export async function checkPushReceipts(driver: PushDriver, at = now()) {
-  let failed = false;
+  const errors: unknown[] = [];
   await eachSchool(
     async (schoolId) => {
-      await checkSchool(driver, schoolId, at).catch(() => {
-        failed = true;
-      });
+      await checkSchool(driver, schoolId, at).catch((error) => errors.push(error));
     },
     { pushEvents: { some: due(at) } },
   );
-  if (failed) throw Error("Push receipts are incomplete");
+  if (errors.length) throw new AggregateError(errors, "Push receipts are incomplete");
 }

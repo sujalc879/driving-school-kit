@@ -386,12 +386,14 @@ it("publishes only committed file IDs and leaves failed enqueue work pending", a
   const publish = vi.fn(async () => {
     throw Error("Redis unavailable");
   });
-  await expect(afterCommit(() => run(true), publish)).rejects.toThrow("rolled back");
+  const log = outbox.app.monitor;
+  await expect(afterCommit(() => run(true), publish, log)).rejects.toThrow("rolled back");
   expect(publish).not.toHaveBeenCalled();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(log, "warn");
   try {
-    const { result } = await afterCommit(() => run(false), publish);
-    await afterCommit(() => run(false), publish);
+    const { result } = await afterCommit(() => run(false), publish, log);
+    await afterCommit(() => run(false), publish, log);
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(publish.mock.calls).toEqual([[{ schoolId, receiptFileId: result.originalFileId }]]);
     expect(await withSchool(schoolId, (tx) => tx.receiptFile.findMany())).toMatchObject([
       { renderStatus: "pending" },

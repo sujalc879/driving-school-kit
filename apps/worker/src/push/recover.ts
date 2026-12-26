@@ -2,6 +2,7 @@ import { withSchool } from "@ds/db";
 import { type PushJob, pushJobSchema } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import type { JobsOptions } from "bullmq";
+import { log } from "../log.js";
 import { eachSchool } from "../paging.js";
 import { claimable } from "./deliver.js";
 
@@ -41,7 +42,7 @@ export async function recoverPushes(queue: RecoveryQueue) {
             data.data.schoolId !== schoolId ||
             data.data.eventId !== eventId
           ) {
-            console.warn("Push recovery job does not match the outbox event");
+            log.warn("job_mismatch", { queue: "push", schoolId, recordId: eventId });
             continue;
           }
           // Compare the exact claim we scanned. A concurrent claim, completion

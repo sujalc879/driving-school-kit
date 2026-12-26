@@ -133,7 +133,7 @@ export async function checkHealth(
         const healthDueAt = nextCheck({ status, reason: statusReason }, since, at);
         await tx.whatsappAccount.update({ where: { id }, data: { healthDueAt } });
       });
-    throw new Error("WhatsApp health check failed");
+    throw new Error("WhatsApp health check failed", { cause: error });
   }
   await apply(async (tx, current, since, at) => {
     // Meta can leave billing out of an answer. That is no reason to doubt earlier proof.

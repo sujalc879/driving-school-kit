@@ -4,6 +4,7 @@ import { resetTestDb } from "@ds/db/test";
 import { FakeWhatsapp, fakeWebhook } from "@ds/integrations/whatsapp";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { connectedSchool, nextPhone } from "./fixtures.js";
 import { processWhatsapp } from "./queue.js";
 import { sweepWhatsapp, type WhatsappQueue } from "./sweep.js";
@@ -59,7 +60,7 @@ it("recovers a stored event that Redis lost and closes one that used every attem
     ],
   ]);
   // A job that is still queued, or one that belongs to another record, is left alone.
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warning = vi.spyOn(log, "warn");
   for (const other of [
     retained("whatsapp.inbound", job, false),
     retained("whatsapp.send", job, true),

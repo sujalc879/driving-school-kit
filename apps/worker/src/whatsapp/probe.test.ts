@@ -13,6 +13,7 @@ import { challengeText } from "@ds/shared";
 import type { WaJob } from "@ds/shared/contract";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { type ConnectedSchool, connectedSchool, nextPhone } from "./fixtures.js";
 import { processWhatsapp } from "./queue.js";
 import { Deferred, sendMessage } from "./send.js";
@@ -356,7 +357,7 @@ it("recovers lost sign-ups and replies, and ends the ones that ran out of time",
 
   // Jobs that used every attempt end their records instead of leaving them open.
   const exhausted = (name: string, data: unknown) => fakeQueue({ name, data }).queue;
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warning = vi.spyOn(log, "warn");
   await sweepWhatsapp(
     exhausted("whatsapp.connect", { schoolId, attemptId: signup.id }),
     "fake",

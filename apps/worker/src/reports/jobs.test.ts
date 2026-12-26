@@ -5,6 +5,7 @@ import { ExportNotFound, type ExportStore, exportKey } from "@ds/integrations/st
 import type { Format } from "@ds/shared/contract";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { delivered } from "../push/fixtures.js";
 import { exportReport, type ReportDependencies } from "./jobs.js";
 import { sweepReports } from "./sweep.js";
@@ -247,7 +248,7 @@ it("protects newer claims and foreign dead letters during reconciliation", async
   const { queue, sweep } = fake();
   setTestNow(stale);
   const failed = { name: "report.export", data: job, isFailed: async () => true };
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(log, "warn");
   try {
     for (const other of [
       { ...failed, name: "receipt.render" },

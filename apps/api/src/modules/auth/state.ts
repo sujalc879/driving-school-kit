@@ -56,8 +56,9 @@ export function authState(crypto: AuthCrypto) {
   async function checked<T>(action: Promise<T>): Promise<T> {
     try {
       return await action;
-    } catch {
-      throw new AppError(503, "SERVICE_UNAVAILABLE", "Authentication is temporarily unavailable");
+    } catch (cause) {
+      const message = "Authentication is temporarily unavailable";
+      throw new AppError(503, "SERVICE_UNAVAILABLE", message, { cause });
     }
   }
   return {

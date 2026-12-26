@@ -18,8 +18,8 @@ WhatsApp and push stay simulated everywhere, also on the test server.
 - [x] (2026-12-27 02:57 IST) Read `AGENTS.md` and the package instructions, the M9 section of the build guide, `docs/PLANS.md`, the architecture, the decisions and the M8 outcomes. This session must use the branch `claude/upbeat-ramanujan-bje8ig`. It starts at `main`, commit `b2c9808`.
 - [x] (2026-12-27 03:03 IST) Baseline `pnpm verify` passes with 487 tests: 29 shared, 30 integrations, 78 app, 87 DB, 126 API and 137 worker. The first run failed three PDF tests only because this container has another browser build (see Surprises).
 - [x] (2026-12-27 03:20 IST) Tried the risky parts outside the repository (see Surprises and Artifacts). Wrote this plan. No code changed.
-- [ ] The product owner approves this plan and answers the open decisions.
-- [ ] Step 1. Logs and error reports without private data, in the API and the worker.
+- [x] (2026-12-27 03:58 IST) The product owner approved this plan with all six recommendations.
+- [x] (2026-12-27 04:18 IST) Step 1. Added `packages/shared/src/error-report.ts`, `packages/integrations/src/monitoring/`, `apps/api/src/plugins/request-log.ts`, `apps/api/src/queue-watch.ts` and `apps/worker/src/{log,run-job}.ts`, and installed `@sentry/node` 11.29.0. Every 503 and every failed job now carries its real cause into the log. Both programs report a crash and close the database when they stop. All 502 tests pass. 21 of 21 deliberate faults fail a test. Two first went unnoticed and led to stronger tests.
 - [ ] Step 2. The cross-school test from the route list.
 - [ ] Step 3. Security pass and its fixes.
 - [ ] Step 4. Error reports from the app.
@@ -45,11 +45,13 @@ Each of these was seen in this session, not assumed.
 - **GitHub changed its sign-in token in 2026.** Repositories created after mid-2026 have fixed ID numbers in the token's subject. Ours is from 7 December 2026. The AWS trust rule needs the new form. Many guides still show the old one.
 - **S3 answers "forbidden" instead of "not found" without the list permission.** Our driver relies on "not found" (`NoSuchKey`) before it stores a file. It has never talked to a real S3. Step 5 tests it against a local S3 server with the same permissions as in the template.
 - **Six known weaknesses in packages, none in code that we run on the server.** `effect` and `mysql2` belong to the Prisma command line, `unzipper` and `uuid` to parts of exceljs that we don't call, and `minimatch` (twice) to Expo's build tools. Step 3 confirms this and updates what can be updated.
+- **Sentry's package collects a lot by default.** Version 11 sends user info, cookies, headers, bodies, search parameters, database values and local variables unless told otherwise. We never hand it an error, a request or a query, load none of its collectors, switch each kind off, and drop every report that isn't ours. Its strict type stops our build when a new version collects one more thing.
+- **An outage could use up the month's reports.** Every failed request would send one. The same problem is now sent once in ten minutes. The log still has every line.
 - **The baseline failure was the container.** The project's Playwright 1.66.1 looks for browser build 1260 and this container has 1243. Links in `~/.cache/ms-playwright` fixed it. Nothing in the repository was wrong.
 
 ## Decision Log
 
-**Open. These need the product owner.** The recommendation is what this plan describes.
+**Approved by the product owner on 2026-12-27, each as recommended.**
 
 1. **How AWS gets set up.** Recommended: one CloudFormation template, a text file that AWS turns into all the parts. It takes one command, gives the same result every time, can be reviewed here and can be deleted as a whole. The alternative is about 60 manual steps in the AWS console.
 2. **Where the web pages live.** ADR-013 says S3 + CloudFront. Recommended: serve them from the same server through Caddy. It removes a bucket, a CDN, a certificate in another region and several permissions. Web and API then always have the same version and roll back together, and the complete setup can be tested here. The pages stay plain files, so CloudFront can be added later. This changes a documented decision.
@@ -70,6 +72,8 @@ Each of these was seen in this session, not assumed.
 - **Decision: the end-to-end test runs against the production images only.** Rationale: one path to maintain, and it proves the images on every pull request. Date: 2026-12-27.
 - **Decision: a server command may use `withPlatform()` to create or reset a company admin.** AGENTS.md rule 1 allows it only in admin routes and schedulers, and the first admin has no route. The rule gets this one exception. Date: 2026-12-27.
 - **Decision: no database migration in M9.** Date: 2026-12-27.
+- **Decision: the API looks for stuck jobs, not the worker.** Rationale: a worker that stopped can't report itself. Date: 2026-12-27.
+- **Decision: `action_needed` is reported when its push event is handled.** Rationale: that happens once, after the commit, and changes no M7 file that the branch `m7-meta-test` may touch. Date: 2026-12-27.
 
 ## Outcomes & Retrospective
 

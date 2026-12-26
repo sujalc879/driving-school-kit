@@ -1,6 +1,7 @@
 import type { Tx } from "@ds/db";
+import type { Monitor } from "@ds/integrations/monitoring";
 import { whatsappDestination } from "@ds/shared";
-import type { PushJob, ReceiptJob, ReportJob, WaJob } from "@ds/shared/contract";
+import type { JobQueue, PushJob, ReceiptJob, ReportJob, WaJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { Queue } from "bullmq";
 import type { FastifyInstance } from "fastify";
@@ -63,21 +64,29 @@ export async function enqueuePush(
   for (const row of rows) events?.push({ job: { schoolId: source.schoolId, eventId: row.id } });
 }
 
-export async function publishAll(events: Entry[], publish: Publish) {
-  const sent = await Promise.allSettled(
-    events.map(async ({ job, sendAfter }) => (sendAfter ? publish(job, sendAfter) : publish(job))),
+/** Add the jobs of a committed change. The sweeper adds any that Redis refuses. */
+export async function publishAll(events: Entry[], publish: Publish, log: Monitor) {
+  await Promise.all(
+    events.map(async ({ job, sendAfter }) => {
+      try {
+        await (sendAfter ? publish(job, sendAfter) : publish(job));
+      } catch (error) {
+        const { name: queue, task } = destination(job);
+        log.warn("job_deferred", { queue, job: task, schoolId: job.schoolId }, error);
+      }
+    }),
   );
-  if (sent.some((job) => job.status === "rejected")) console.warn("Outbox enqueue deferred");
 }
 export async function afterCommit<T>(
   work: () => Promise<{ result: T; events: Entry[] }>,
   publish: Publish,
+  log: Monitor,
 ) {
   const { result, events } = await work();
-  await publishAll(events, publish);
+  await publishAll(events, publish, log);
   return result;
 }
-function destination(job: Job) {
+function destination(job: Job): { name: JobQueue; task: string; jobId: string } {
   if ("exportId" in job) return { name: "reports", task: "report.export", jobId: job.exportId };
   if ("receiptFileId" in job)
     return { name: "receipts", task: "receipt.render", jobId: job.receiptFileId };
@@ -103,7 +112,7 @@ export function publisher(app: FastifyInstance): Publish {
           retryStrategy: (attempt: number) => (attempt <= 3 ? 250 * attempt : null),
         },
       });
-      queue.on("error", () => console.warn("Outbox queue unavailable"));
+      queue.on("error", (error) => app.monitor.warn("redis_unavailable", { queue: name }, error));
       queues.set(name, queue);
     }
     try {

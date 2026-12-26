@@ -189,7 +189,7 @@ it("asks Meta to retry after a storage failure and completes the rest of the bat
 });
 
 it("answers without waiting for Redis and keeps events a failed queue never received", async () => {
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warning = vi.spyOn(a.app.monitor, "warn");
   let fail = () => {};
   publish.mockImplementation(
     () =>
@@ -205,7 +205,13 @@ it("answers without waiting for Redis and keeps events a failed queue never rece
   expect(publish).toHaveBeenCalledOnce();
   expect(warning).not.toHaveBeenCalled();
   fail();
-  await vi.waitFor(() => expect(warning).toHaveBeenCalledWith("Outbox enqueue deferred"));
+  await vi.waitFor(() =>
+    expect(warning).toHaveBeenCalledWith(
+      "job_deferred",
+      expect.objectContaining({ queue: "whatsapp", schoolId: a.schoolId }),
+      Error("queue unavailable"),
+    ),
+  );
   warning.mockRestore();
   expect(
     (await callbacks(a.schoolId)).find((row) => row.eventKey === `message:wamid.in.${id}`),

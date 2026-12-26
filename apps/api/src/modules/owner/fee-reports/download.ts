@@ -58,6 +58,7 @@ export async function downloadExport(req: FastifyRequest, id: string): Promise<E
   } catch (error) {
     if (error instanceof AppError) throw error;
     if (now() >= row.expiresAt) expired();
-    throw new AppError(503, "SERVICE_UNAVAILABLE", "The file is unavailable. Try again later.");
+    const message = "The file is unavailable. Try again later.";
+    throw new AppError(503, "SERVICE_UNAVAILABLE", message, { cause: error });
   }
 }

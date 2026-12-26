@@ -1,5 +1,12 @@
+import { disconnectDatabase } from "@ds/db";
+import { monitor, reportCrashes } from "@ds/integrations/monitoring";
 import { z } from "zod";
+import { bullJobs } from "./modules/admin/jobs/reader.js";
+import { watchQueues } from "./queue-watch.js";
 import { buildApp } from "./server.js";
+
+const log = monitor("api");
+reportCrashes(log);
 
 const port = z.coerce
   .number()
@@ -7,15 +14,29 @@ const port = z.coerce
   .min(1)
   .max(65_535)
   .parse(process.env.API_PORT ?? 4000);
-const app = buildApp();
+const jobs = bullJobs();
+const app = buildApp({ monitor: log, jobs });
+const unwatch = watchQueues(jobs, log);
+
+let stopping = false;
+/** Finish the open requests, then let go of the database so that the program can end. */
+async function stop(code: number) {
+  if (stopping) return;
+  stopping = true;
+  unwatch();
+  await app.close();
+  await disconnectDatabase();
+  log.info("stopped");
+  await log.flush();
+  process.exitCode = code;
+}
+process.once("SIGINT", () => stop(0));
+process.once("SIGTERM", () => stop(0));
 
 try {
-  const address = await app.listen({ host: "0.0.0.0", port });
-  console.info(`API listening at ${address}`);
+  await app.listen({ host: "0.0.0.0", port });
+  log.info("started");
 } catch (error) {
-  await app.close();
-  throw error;
+  log.error("start_failed", {}, error);
+  await stop(1);
 }
-
-process.once("SIGINT", () => app.close());
-process.once("SIGTERM", () => app.close());

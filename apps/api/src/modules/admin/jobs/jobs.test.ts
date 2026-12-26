@@ -12,6 +12,7 @@ const counts = { whatsapp: 30, push: 1, receipts: 0, reports: 0, classroom: 2 };
 const jobs = {
   counts: vi.fn<JobReader["counts"]>(async () => counts),
   failed: vi.fn<JobReader["failed"]>(async () => []),
+  oldestWaiting: vi.fn<JobReader["oldestWaiting"]>(async () => null),
   close: vi.fn(async () => {}),
 } satisfies JobReader;
 const { call } = adminFixture({ jobs });
@@ -127,6 +128,13 @@ it("reads the jobs that BullMQ kept, and changes nothing", async () => {
     expect(found[0]?.failedAt).toBeInstanceOf(Date);
     expect(await reader.failed("push", 1, 25)).toHaveLength(1);
     expect(await queue.getFailedCount()).toBe(2);
+    // Nobody takes the next jobs. The oldest one says for how long.
+    await worker.close();
+    expect(await reader.oldestWaiting("push")).toBeNull();
+    const since = Date.parse("2027-01-04T00:00:00Z");
+    for (const minutes of [0, 5])
+      await queue.add("push.send", data, { timestamp: since + minutes * 60_000 });
+    expect(await reader.oldestWaiting("push")).toEqual(new Date(since));
     // It opens a new connection after it was closed.
     await reader.close();
     expect((await reader.counts()).push).toBe(2);

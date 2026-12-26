@@ -14,6 +14,8 @@ export interface JobReader {
   counts(): Promise<Record<JobQueue, number>>;
   /** Newest first. */
   failed(queue: JobQueue, start: number, end: number): Promise<StoredJob[]>;
+  /** Since when the oldest job has been waiting for a worker. */
+  oldestWaiting(queue: JobQueue): Promise<Date | null>;
   close(): Promise<void>;
 }
 
@@ -83,6 +85,12 @@ export function bullJobs(url = process.env.REDIS_URL, prefix = "bull"): JobReade
           failedAt: job.finishedOn ? new Date(job.finishedOn) : null,
         })),
       ),
+    oldestWaiting: (name) =>
+      using(async (all) => {
+        const [job] = await all[name].getJobs(["waiting"], 0, 0, true);
+        // A retry or a planned job starts to wait when its delay ends.
+        return job ? new Date(job.timestamp + (job.delay || job.opts.delay || 0)) : null;
+      }),
     close,
   };
 }

@@ -107,13 +107,14 @@ export async function whatsappWebhook(app: FastifyInstance, { publish, whatsapp 
         // Each school commits on its own. After a failure Meta sends the whole batch again
         // and the stored events are skipped.
         for (const batch of received) jobs.push(...(await store(batch, driver)));
-      } catch {
-        throw new AppError(503, "SERVICE_UNAVAILABLE", "Could not store the event");
+      } catch (cause) {
+        throw new AppError(503, "SERVICE_UNAVAILABLE", "Could not store the event", { cause });
       } finally {
         // Never keep Meta waiting for Redis. The sweeper recovers a lost job.
         void publishAll(
           jobs.map((job) => ({ job })),
           publish,
+          app.monitor,
         );
       }
       return reply.code(200).send();

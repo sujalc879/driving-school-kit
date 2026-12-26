@@ -97,18 +97,23 @@ it("publishes IDs only after commit, leaves failures pending and discards rolled
         return id;
       }),
     );
-  await expect(afterCommit(() => work(true), publish)).rejects.toThrow("rollback");
+  const log = foreign.app.monitor;
+  await expect(afterCommit(() => work(true), publish, log)).rejects.toThrow("rollback");
   expect(publish).not.toHaveBeenCalled();
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warning = vi.spyOn(log, "warn");
   try {
-    const sourceId = await afterCommit(() => work(false), publish);
+    const sourceId = await afterCommit(() => work(false), publish, log);
     const rows = await withSchool(schoolId, (tx) =>
       tx.pushEvent.findMany({ where: { kind: "schedule_changed" } }),
     );
     expect(rows).toMatchObject([{ sourceId, recipientId: trainerId, status: "pending" }]);
     expect(visible).toBe("pending");
     expect(publish.mock.calls).toEqual([[{ schoolId, eventId: rows[0]?.id }]]);
-    expect(warning).toHaveBeenCalledWith("Outbox enqueue deferred");
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      "job_deferred",
+      { queue: "push", job: "push.send", schoolId },
+      Error("queue unavailable"),
+    );
   } finally {
     warning.mockRestore();
   }

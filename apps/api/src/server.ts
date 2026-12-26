@@ -1,3 +1,4 @@
+import { type Monitor, monitor } from "@ds/integrations/monitoring";
 import { whatsappServer } from "@ds/integrations/whatsapp";
 import { notFoundResponseSchema } from "@ds/shared/contract";
 import { NOT_FOUND } from "@ds/shared/errors";
@@ -30,6 +31,7 @@ import { type Publish, publisher } from "./plugins/after-commit.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
 import { installErrors } from "./plugins/errors.js";
+import { genReqId, installRequestLog } from "./plugins/request-log.js";
 import { installSchoolContext } from "./plugins/school-context.js";
 import { installSupportView } from "./plugins/support-view.js";
 import { whatsappWebhook } from "./webhooks/whatsapp.js";
@@ -44,7 +46,9 @@ const routeNotFound = notFoundResponseSchema.parse({
   error: { code: NOT_FOUND, message: "Route not found", details: {} },
 });
 
-export function buildApp(options: { publish?: Publish; jobs?: JobReader } = {}) {
+type AppOptions = { publish?: Publish; jobs?: JobReader; monitor?: Monitor };
+
+export function buildApp(options: AppOptions = {}) {
   const settings = settingsSchema.parse({
     databaseUrl:
       process.env.NODE_ENV === "test" ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL,
@@ -54,7 +58,8 @@ export function buildApp(options: { publish?: Publish; jobs?: JobReader } = {}) 
 
   const whatsapp = whatsappServer();
 
-  const app = Fastify();
+  const app = Fastify({ genReqId });
+  installRequestLog(app, options.monitor ?? monitor("api"));
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.setNotFoundHandler((_request, reply) => reply.code(404).send(routeNotFound));

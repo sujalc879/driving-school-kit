@@ -1,6 +1,7 @@
 import { type ReceiptFile, withSchool } from "@ds/db";
 import { type ReceiptJob, receiptJobSchema } from "@ds/shared/contract";
 import type { JobsOptions } from "bullmq";
+import { log } from "../log.js";
 import { eachSchool, pageSize, pages } from "../paging.js";
 import { failReceipt, staleBefore } from "./jobs.js";
 
@@ -48,7 +49,7 @@ export async function sweepReceipts(queue: ReceiptQueue, at: Date) {
           data.data.schoolId !== schoolId ||
           data.data.receiptFileId !== row.id
         ) {
-          console.warn("Receipt recovery job does not match the outbox file");
+          log.warn("job_mismatch", { queue: "receipts", schoolId, recordId: row.id });
           return;
         }
         // A new claim or completion during the Redis check takes precedence.

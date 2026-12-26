@@ -19,7 +19,9 @@ export async function healthRoutes(app: FastifyInstance, { databaseUrl, redisUrl
     maxRetriesPerRequest: 1,
     autoResendUnfulfilledCommands: false,
   });
-  redis.on("error", () => app.log.debug("Redis health probe connection unavailable"));
+  redis.on("error", () => {
+    /* The probe below reports its own failure. */
+  });
 
   app.addHook("onClose", async () => {
     redis.disconnect();
@@ -34,7 +36,8 @@ export async function healthRoutes(app: FastifyInstance, { databaseUrl, redisUrl
     async (_request, reply) => {
       try {
         await Promise.all([database.check(), redis.ping()]);
-      } catch {
+      } catch (error) {
+        app.monitor.warn("unhealthy", {}, error);
         return reply.code(503).send({
           error: { code: SERVICE_UNAVAILABLE, message: "Service unavailable", details: {} },
         });

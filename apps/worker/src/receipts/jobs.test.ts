@@ -4,6 +4,7 @@ import { makeEnrollment, makeStudent, resetTestDb } from "@ds/db/test";
 import { ReceiptNotFound, type ReceiptStore, receiptKey } from "@ds/integrations/storage";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { delivered } from "../push/fixtures.js";
 import { type ReceiptDependencies, renderReceipt } from "./jobs.js";
 import { type ReceiptQueue, sweepReceipts } from "./sweep.js";
@@ -364,7 +365,7 @@ it("preserves active and foreign jobs and reconciles only a matching dead letter
   const q = queue();
   const retained = { name: "receipt.render", data: job, isFailed: async () => true };
   setTestNow(later);
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(log, "warn");
   try {
     for (const other of [
       { ...retained, isFailed: async () => false },
