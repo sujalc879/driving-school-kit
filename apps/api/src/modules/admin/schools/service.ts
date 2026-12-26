@@ -1,12 +1,12 @@
 import type { School, Tx } from "@ds/db";
-import type { SchoolSummary } from "@ds/shared/contract";
+import type { SchoolList, SchoolSummary } from "@ds/shared/contract";
 import { INVALID_INPUT } from "@ds/shared/errors";
 import { expiryDateToInstant, instantToExpiryDate, isSchoolReadOnly } from "@ds/shared/schools";
 import { z } from "zod";
 import { AppError } from "../../../plugins/errors.js";
 import type { createSchoolSchema, schoolListQuerySchema, updateSchoolSchema } from "./schema.js";
 
-const selection = {
+export const schoolSelection = {
   id: true,
   name: true,
   receiptPrefix: true,
@@ -14,9 +14,9 @@ const selection = {
   planExpiresAt: true,
 } as const;
 
-type SchoolFields = Pick<School, keyof typeof selection>;
+type SchoolFields = Pick<School, keyof typeof schoolSelection>;
 
-function summary(school: SchoolFields, at: Date): SchoolSummary {
+export function summary(school: SchoolFields, at: Date): SchoolSummary {
   return {
     id: school.id,
     name: school.name,
@@ -35,14 +35,21 @@ function decodeCursor(cursor: string) {
   return id;
 }
 
-export async function listSchools(tx: Tx, query: z.infer<typeof schoolListQuerySchema>, at: Date) {
+export async function listSchools(
+  tx: Tx,
+  query: z.infer<typeof schoolListQuerySchema>,
+  at: Date,
+): Promise<SchoolList> {
   const rows = await tx.school.findMany({
-    select: selection,
+    select: { ...schoolSelection, whatsappAccount: { select: { status: true } } },
     orderBy: { id: "asc" },
     take: query.limit + 1,
     where: query.cursor ? { id: { gt: decodeCursor(query.cursor) } } : {},
   });
-  const items = rows.slice(0, query.limit).map((row) => summary(row, at));
+  const items = rows.slice(0, query.limit).map((row) => ({
+    ...summary(row, at),
+    whatsapp: row.whatsappAccount?.status ?? ("disconnected" as const),
+  }));
   const last = items.at(-1);
   return {
     items,
@@ -68,7 +75,7 @@ export async function createSchool(
       planStatus: input.planStatus,
       planExpiresAt: expiryDateToInstant(input.expiryDate),
     },
-    select: selection,
+    select: schoolSelection,
   });
   const user = await tx.user.create({
     data: {
@@ -120,7 +127,7 @@ export async function updateSchool(
   at: Date,
 ) {
   await tx.$queryRaw`SELECT id FROM public.schools WHERE id = ${id}::uuid FOR UPDATE`;
-  const before = await tx.school.findUniqueOrThrow({ where: { id }, select: selection });
+  const before = await tx.school.findUniqueOrThrow({ where: { id }, select: schoolSelection });
   const expiry =
     input.expiryDate === undefined ? before.planExpiresAt : expiryDateToInstant(input.expiryDate);
   const reactivating =
@@ -129,7 +136,7 @@ export async function updateSchool(
     (expiry === null || expiry > at);
   const school = await tx.school.update({
     where: { id },
-    select: selection,
+    select: schoolSelection,
     data: {
       planStatus: input.planStatus ?? (reactivating ? "active" : before.planStatus),
       planExpiresAt: expiry,

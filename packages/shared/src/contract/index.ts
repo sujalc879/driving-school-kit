@@ -1,3 +1,4 @@
+export * from "./admin.ts";
 export * from "./admissions.ts";
 export * from "./auth.ts";
 export * from "./class-actions.ts";

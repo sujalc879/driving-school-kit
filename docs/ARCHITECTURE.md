@@ -379,11 +379,13 @@ Owner lists load 25 records at a time on demand. Student search waits 300 ms aft
 
 ### Admin (web only)
 
-1. **Schools**: create a school and owner login together, set plan and the last usable date, suspend or reactivate. M2 owners can edit the school name from Home.
-2. **School detail**: usage, WhatsApp connection, quality rating, template status, read-only impersonation.
-3. **Templates**: the template definitions and their status in every school.
-4. **Messages**: delivery log and failures across schools, plus dead-letter jobs.
-5. **Audit log**: search by school, user and entity.
+1. **Schools**: create a school and owner login together, set plan and the last usable date, suspend or reactivate. The list shows each school's WhatsApp status. M2 owners can edit the school name from Home.
+2. **School detail**: usage in counts (trainers, students, lessons, receipts, messages, phones with notifications, failed pushes, last activity), WhatsApp connection, quality rating, template status, read-only impersonation.
+3. **Templates**: the template definitions and their status in every school. The wording is part of the code. Changing it needs a new version and Meta's approval.
+4. **Messages**: delivery log and failures across schools. It shows the school, time, message type, status, reason and attempt, never the student, the number or the text. **Failed jobs** lists the dead-letter jobs with their IDs. It is view-only: the record behind a job already says that it failed, and a WhatsApp message must never be repeated blindly.
+5. **Audit log**: search by school, user and entity. Values that look like a secret are hidden before an entry leaves the server.
+
+A page about one school reads through `withSchool`, so row security limits it to that school. Lists across schools use `withPlatform` with named columns. Admin answers are never cached and never contain a token, hash or provider ID.
 
 ## Security, reliability and operations
 

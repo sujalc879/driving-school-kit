@@ -7,7 +7,8 @@ import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { registerAdminAuthRoutes } from "./modules/admin/auth/routes.js";
-import { adminSchoolsRoutes } from "./modules/admin/schools/routes.js";
+import { bullJobs, type JobReader } from "./modules/admin/jobs/reader.js";
+import { adminRoutes } from "./modules/admin/routes.js";
 import { registerAuthRoutes } from "./modules/auth/routes.js";
 import { classActionRoutes } from "./modules/class-actions/routes.js";
 import { deviceRoutes } from "./modules/devices/routes.js";
@@ -42,7 +43,7 @@ const routeNotFound = notFoundResponseSchema.parse({
   error: { code: NOT_FOUND, message: "Route not found", details: {} },
 });
 
-export function buildApp(options: { publish?: Publish } = {}) {
+export function buildApp(options: { publish?: Publish; jobs?: JobReader } = {}) {
   const settings = settingsSchema.parse({
     databaseUrl:
       process.env.NODE_ENV === "test" ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL,
@@ -71,7 +72,7 @@ export function buildApp(options: { publish?: Publish } = {}) {
   app.register(whatsappWebhook, { publish, whatsapp });
   app.register(registerAuthRoutes);
   app.register(registerAdminAuthRoutes);
-  app.register(adminSchoolsRoutes);
+  app.register(adminRoutes, { whatsapp, jobs: options.jobs ?? bullJobs() });
   app.register(deviceRoutes);
   app.register(ownerSchoolProfileRoutes);
   app.register(admissionsRoutes);
