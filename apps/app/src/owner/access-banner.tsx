@@ -6,10 +6,11 @@ import { styles } from "../ui/forms";
 
 /** What happened, what still works and what to do. Never rely on color alone. */
 export function accessText(
-  { readOnly, reason, lastUsableDate }: SchoolAccess,
+  { reason, lastUsableDate }: SchoolAccess,
   contact = process.env.EXPO_PUBLIC_SUPPORT_CONTACT,
 ) {
-  if (!readOnly) return null;
+  // A support view is always read-only. That alone says nothing about the school's plan.
+  if (!reason) return null;
   const suspended = reason === "suspended";
   const title = suspended
     ? "Your school is suspended"

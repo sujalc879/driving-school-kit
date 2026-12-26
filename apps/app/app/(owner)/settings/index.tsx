@@ -24,8 +24,8 @@ export default function SettingsPage() {
           <School settings={data} />
           <Whatsapp />
           <NotificationSetting />
-          <Logo visible={data.hasLogo} />
-          <Holidays today={data.today} />
+          <Logo visible={data.hasLogo} readOnly={data.readOnly} />
+          <Holidays today={data.today} readOnly={data.readOnly} />
         </>
       )}
     </OwnerPage>
@@ -116,7 +116,7 @@ function School({ settings: s }: { settings: Settings }) {
     </View>
   );
 }
-function Logo({ visible }: { visible: boolean }) {
+function Logo({ visible, readOnly }: { visible: boolean; readOnly: boolean }) {
   const path = "settings/logo",
     logo = useOwner(path, logoSchema, visible),
     action = useWrite();
@@ -135,7 +135,7 @@ function Logo({ visible }: { visible: boolean }) {
       <Text style={styles.text}>PNG or JPEG up to 512 KiB</Text>
       <Button
         label="Choose logo"
-        disabled={action.pending}
+        disabled={action.pending || readOnly}
         onPress={() =>
           action.run(async () => {
             const result = await launchImageLibraryAsync({
@@ -162,7 +162,7 @@ function Logo({ visible }: { visible: boolean }) {
         <Button
           label="Remove logo"
           secondary
-          disabled={action.pending}
+          disabled={action.pending || readOnly}
           onPress={() => action.run(() => action.send("DELETE", path))}
         />
       )}

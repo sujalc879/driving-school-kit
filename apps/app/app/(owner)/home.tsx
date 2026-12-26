@@ -4,6 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Text, View } from "react-native";
+import { useSupport } from "../../src/admin/support";
 import { errorMessage } from "../../src/api/client";
 import { useCollections } from "../../src/api/hooks/payments";
 import { useSaveProfile, useSchoolProfile } from "../../src/api/hooks/schools";
@@ -66,6 +67,7 @@ function CollectionTiles({ query }: { query: ReturnType<typeof useCollections> }
 export default function Home() {
   const school = useSchoolProfile();
   const collections = useCollections();
+  const support = useSupport();
   const [edit, setEdit] = useState(false);
   const action = useAction();
   return (
@@ -83,7 +85,7 @@ export default function Home() {
           {edit ? (
             <NameForm profile={school.data} close={() => setEdit(false)} />
           ) : (
-            <Button label="Edit school name" onPress={() => setEdit(true)} />
+            !support && <Button label="Edit school name" onPress={() => setEdit(true)} />
           )}
         </>
       )}

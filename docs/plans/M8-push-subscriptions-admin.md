@@ -26,7 +26,7 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - [x] (2026-12-27 01:13 IST) Step 4. Added `apps/worker/src/subscriptions.ts` (00:45 IST), `GET /v1/owner/access` and `apps/app/src/owner/access-banner.tsx`, which the owner layout shows at the top of every page. Trainers get their own plain notice. The worker now restores both nightly schedules if Redis loses them. 11 of 11 deliberate faults fail a named test.
 - [x] (2026-12-27 01:18 IST) Step 5. Added `packages/shared/src/contract/admin.ts` and `apps/api/src/modules/admin/{messages,jobs,templates,audit}/`, school detail and the WhatsApp status in the school list. The only change in an M7 file exports its status rule as `messageStatus`. 14 of 15 deliberate faults fail a named test. The other one, an owner with the admin permission, is still stopped by the separate admin sign-in check.
 - [x] (2026-12-27 01:24 IST) Step 6. Added `apps/api/src/plugins/support-view.ts`, `apps/api/src/modules/admin/support/` and ADR-031. `paymentHistory` reads a snapshot instead of locking the enrollment. The tests take their routes from the running app: all 25 owner reads give the admin the owner's answer, every write is refused and no row changes. 15 of 15 deliberate faults fail a test. One needed a real race between six requests before a test could see it.
-- [ ] Step 7. Admin screens and the support view in the web app.
+- [x] (2026-12-27 01:33 IST) Step 7. Added the five admin pages, `apps/app/src/admin/` and the support view in `apps/app/src/auth/session.ts`. Courses, trainers, holidays and the logo now switch their save buttons off in a read-only school too. 20 of 20 deliberate faults fail a test.
 - [ ] Step 8. Browser walkthrough, documentation, review and pull request.
 - [ ] Mac only: the DrivingSchoolTest emulator check.
 - [ ] Mac only: a real push to the product owner's phone.
@@ -41,6 +41,7 @@ Everything can be checked in a browser with simulated drivers, except a real pus
 - **Pushes share a queue that runs one job at a time.** The nightly schedule uses the same `classroom` queue. A slow answer from Expo would hold up the schedule, and the schedule would hold up pushes.
 - **Installed apps reject unknown fields.** Response contracts are strict objects. New data for owners needs a new endpoint, not a new field on an old one.
 - **A tap on a push can arrive before the person's screens exist.** Sign-in replaces the first screen, so an early step would be lost. The app waits until the owner or trainer screens are open and then goes to the right one.
+- **Two support view bugs showed up while writing the screen tests.** Support answers always say `readOnly: true`, so the banner told a healthy school that its plan had ended. It now follows the reason. The lesson and class-change pages chose their address from the signed-in role, which is `admin` there, and would have crashed. `screenRole` in `apps/app/src/auth/routing.ts` now answers for the guards and for them.
 - **Opening a BullMQ queue writes to Redis.** It saves a small `meta` key. The admin reader uses `skipMetasUpdate`, so looking at failed jobs changes nothing.
 - **The first baseline run failed in this container.** Three PDF tests looked for a browser build that is not installed here. A link outside the repository to the installed build fixed it. Nothing in the repository was wrong.
 

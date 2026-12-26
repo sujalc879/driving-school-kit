@@ -51,7 +51,10 @@ export function useUpdateSchool(id: string) {
       schoolSummarySchema.parse(
         await sessions.request(`/v1/admin/schools/${id}`, { method: "PATCH", body }),
       ),
-    onSuccess: () => cache.invalidateQueries({ queryKey: ["schools"] }),
+    onSuccess: () =>
+      Promise.all(
+        [["schools"], ["admin"]].map((queryKey) => cache.invalidateQueries({ queryKey })),
+      ),
   });
 }
 export function useSchoolProfile() {

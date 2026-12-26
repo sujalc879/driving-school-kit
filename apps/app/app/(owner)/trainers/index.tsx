@@ -11,7 +11,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { Text, View } from "react-native";
-import { useRows, useWrite } from "../../../src/api/hooks/owner";
+import { useRows, useSettings, useWrite } from "../../../src/api/hooks/owner";
 import { More, OwnerPage, State } from "../../../src/owner/ui";
 import { Button, Field, Notice, styles } from "../../../src/ui/forms";
 
@@ -20,13 +20,18 @@ export default function Trainers() {
   const rows = useRows("trainers", trainersSchema),
     router = useRouter();
   const [editing, setEdit] = useState<Edit | null>(null);
+  const readOnly = useSettings().data?.readOnly;
   return (
     <OwnerPage title="Trainers">
       {editing ? (
         <Editor edit={editing} close={() => setEdit(null)} />
       ) : (
         <>
-          <Button label="Add trainer" onPress={() => setEdit({ mode: "new" })} />
+          <Button
+            label="Add trainer"
+            disabled={readOnly}
+            onPress={() => setEdit({ mode: "new" })}
+          />
           <State query={rows} empty="Add a trainer before admitting students." />
           {rows.data?.map((trainer) => (
             <View style={styles.card} key={trainer.id}>
@@ -47,17 +52,24 @@ export default function Trainers() {
                     })
                   }
                 />
-                <Button label="Edit" secondary onPress={() => setEdit({ mode: "edit", trainer })} />
+                <Button
+                  label="Edit"
+                  secondary
+                  disabled={readOnly}
+                  onPress={() => setEdit({ mode: "edit", trainer })}
+                />
                 {trainer.isActive && (
                   <>
                     <Button
                       label="Reset password"
                       secondary
+                      disabled={readOnly}
                       onPress={() => setEdit({ mode: "reset", trainer })}
                     />
                     <Button
                       label="Deactivate"
                       secondary
+                      disabled={readOnly}
                       onPress={() => setEdit({ mode: "deactivate", trainer })}
                     />
                   </>

@@ -1,25 +1,29 @@
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { errorMessage } from "../../src/api/client";
-import { useSchools } from "../../src/api/hooks/schools";
-import { AccountActions } from "../../src/auth/account-actions";
-import { CreateSchool } from "../../src/schools/create-school";
-import { EditPlan } from "../../src/schools/edit-plan";
-import { Button, Notice, Page, styles } from "../../src/ui/forms";
+import { AdminPage } from "../../../src/admin/page";
+import { errorMessage } from "../../../src/api/client";
+import { useSchools } from "../../../src/api/hooks/schools";
+import { AccountActions } from "../../../src/auth/account-actions";
+import { useAuth } from "../../../src/auth/context";
+import { connectionLabel } from "../../../src/owner/whatsapp/labels";
+import { CreateSchool } from "../../../src/schools/create-school";
+import { EditPlan } from "../../../src/schools/edit-plan";
+import { planText } from "../../../src/schools/plan-text";
+import { Button, Notice, styles } from "../../../src/ui/forms";
 
-const displayDate = new Intl.DateTimeFormat("en-GB", {
-  day: "2-digit",
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
 export default function Schools() {
+  const router = useRouter();
+  const { state } = useAuth();
   const list = useSchools();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   return (
-    <Page title="Schools">
+    <AdminPage title="Schools">
+      {state.next === "signed_in" && state.supportEnded && (
+        <Notice message="The support view ended. Open the school again if you still need it." />
+      )}
       {creating ? (
         <CreateSchool
           done={(name) => {
@@ -51,26 +55,27 @@ export default function Schools() {
         .map((school) => (
           <View key={school.id} style={styles.card}>
             <Text style={styles.heading}>{school.name}</Text>
-            <Text style={styles.text}>
-              {school.planStatus} · {school.readOnly ? "Read-only" : "Can make changes"} ·{" "}
-              {school.receiptPrefix}
-            </Text>
-            <Text style={styles.text}>
-              {school.expiryDate
-                ? `Last usable day ${displayDate.format(new Date(`${school.expiryDate}T00:00:00Z`))}`
-                : "No expiry date"}
-            </Text>
+            <Text style={styles.text}>{planText(school)}</Text>
+            <Text style={styles.text}>WhatsApp · {connectionLabel[school.whatsapp]}</Text>
             {editing === school.id ? (
               <EditPlan school={school} close={() => setEditing(null)} />
             ) : (
-              <Button
-                secondary
-                label="Edit plan"
-                onPress={() => {
-                  setCreating(false);
-                  setEditing(school.id);
-                }}
-              />
+              <View style={styles.row}>
+                <Button
+                  label="Open school"
+                  onPress={() =>
+                    router.push({ pathname: "/(admin)/schools/[id]", params: { id: school.id } })
+                  }
+                />
+                <Button
+                  secondary
+                  label="Edit plan"
+                  onPress={() => {
+                    setCreating(false);
+                    setEditing(school.id);
+                  }}
+                />
+              </View>
             )}
           </View>
         ))}
@@ -89,6 +94,6 @@ export default function Schools() {
         onPress={() => void list.refetch()}
       />
       <AccountActions />
-    </Page>
+    </AdminPage>
   );
 }

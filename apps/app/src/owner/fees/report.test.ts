@@ -33,7 +33,9 @@ vi.mock("react-native-safe-area-context", async () => ({
 }));
 vi.mock("expo-router", () => ({ useRouter: () => ({}), useIsFocused: () => true }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("../../auth/context", () => ({ useAuth: () => ({ sessions }) }));
+vi.mock("../../auth/context", () => ({
+  useAuth: () => ({ sessions, state: sessions.state }),
+}));
 
 const april: Period = { view: "monthly", period: "2026-04" };
 const receipt: ReportRow = {

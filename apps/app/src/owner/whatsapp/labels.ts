@@ -123,7 +123,9 @@ export function templateText({ name, status, reason }: WhatsappState["templates"
 
 type Step = { label: string; done: boolean; text: string };
 /** The three checks and the number itself, in words. Never rely on color. */
-export function checklist(state: WhatsappState): Step[] {
+export function checklist(
+  state: Pick<WhatsappState, "templates" | "billing" | "test" | "testReason">,
+): Step[] {
   const approved = state.templates.filter((t) => t.status === "approved").length;
   const billing = {
     confirmed: "Confirmed by Meta",
