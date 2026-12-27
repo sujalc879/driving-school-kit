@@ -188,7 +188,7 @@ function ChecklistView({
             <View key={l.id}>
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: done, disabled }}
+                aria-checked={done}
                 disabled={disabled}
                 onPress={() => submit(l)}
                 style={[

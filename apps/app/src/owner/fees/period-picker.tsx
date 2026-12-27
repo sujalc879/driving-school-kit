@@ -61,7 +61,7 @@ export function PeriodPicker({ selection, today, choose }: PickerProps) {
             <Pressable
               key={mode}
               accessibilityRole="tab"
-              accessibilityState={{ selected: mode === view }}
+              aria-selected={mode === view}
               style={[picker.tab, mode === view && ui.selected]}
               onPress={() => select(periodFor(start, mode))}
             >
@@ -74,7 +74,7 @@ export function PeriodPicker({ selection, today, choose }: PickerProps) {
           <Pressable
             style={picker.period}
             accessibilityRole="button"
-            accessibilityState={{ expanded }}
+            aria-expanded={expanded}
             onPress={() => expand(!expanded)}
           >
             <Text style={styles.label}>
@@ -133,6 +133,7 @@ function ChoosePeriod({ selection, today, choose }: PickerProps) {
               key={option.period}
               accessibilityRole="button"
               accessibilityState={{ selected }}
+              aria-pressed={selected}
               style={[ui.choice, selected && ui.selected]}
               onPress={() => choose(option)}
             >

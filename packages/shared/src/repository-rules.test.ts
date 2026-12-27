@@ -159,8 +159,13 @@ it("names the same version and setting everywhere", () => {
   expect(versions(docker, /FROM node:([\d.]+)-/g)).toEqual([engines.node]);
   expect(read(".nvmrc").trim()).toBe(engines.node);
   expect(versions(docker, /pnpm@([\d.]+)/g)).toEqual([packageManager.replace("pnpm@", "")]);
-  const [playwright] = versions("pnpm-lock.yaml", /^ {2}playwright@([\d.]+):$/gm);
-  expect(versions(docker, /playwright:v([\d.]+)-/g)).toEqual([playwright]);
+  // One version for the PDF browser, its image and the end-to-end test.
+  const playwright = versions(
+    "pnpm-lock.yaml",
+    /^ {2}(?:@playwright\/test|playwright)@([\d.]+):$/gm,
+  );
+  expect(playwright).toHaveLength(1);
+  expect(versions(docker, /playwright:v([\d.]+)-/g)).toEqual(playwright);
   for (const file of [
     "docker-compose.yml",
     "docker/rehearsal/compose.yml",

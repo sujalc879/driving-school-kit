@@ -1,0 +1,14 @@
+{
+  "name": "@ds/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "e2e": "playwright test --trace off"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "otpauth": "^9"
+  }
+}
