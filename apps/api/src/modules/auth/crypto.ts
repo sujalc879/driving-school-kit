@@ -6,6 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { type SessionIdentity, sessionIdentitySchema } from "@ds/shared/contract";
+import { SettingError } from "@ds/shared/settings";
 import { now } from "@ds/shared/time";
 import { jwtVerify, SignJWT } from "jose";
 
@@ -27,8 +28,8 @@ export function equal(a: string, b: string) {
 
 function secret(name: string) {
   const value = process.env[name];
-  if (!value || Buffer.byteLength(value) < 32)
-    throw new Error(`${name} must have at least 32 bytes`);
+  // At least 32 bytes.
+  if (!value || Buffer.byteLength(value) < 32) throw new SettingError(name);
   return value;
 }
 
@@ -36,7 +37,8 @@ export function authCrypto() {
   const jwtKey = Buffer.from(secret("JWT_ACCESS_SECRET"));
   const pepper = secret("REFRESH_TOKEN_PEPPER");
   const aes = Buffer.from(process.env.DATA_ENCRYPTION_KEY ?? "", "base64");
-  if (aes.length !== 32) throw new Error("DATA_ENCRYPTION_KEY must decode to 32 bytes");
+  // Exactly 32 bytes, written in base64.
+  if (aes.length !== 32) throw new SettingError("DATA_ENCRYPTION_KEY");
   const digest = (purpose: string, value: string) => {
     const key = createHmac("sha256", pepper).update(`driving-school-auth:v1:${purpose}`).digest();
     return createHmac("sha256", key).update(value).digest("base64url");

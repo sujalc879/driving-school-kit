@@ -54,8 +54,9 @@ export async function failedJobs(
     counts = await jobs.counts();
     // One more than a page tells whether another page follows.
     stored = await jobs.failed(queue, page * size, (page + 1) * size);
-  } catch {
-    throw new AppError(503, "SERVICE_UNAVAILABLE", "The job list is unavailable. Try again later.");
+  } catch (cause) {
+    const message = "The job list is unavailable. Try again later.";
+    throw new AppError(503, "SERVICE_UNAVAILABLE", message, { cause });
   }
   const items = stored.slice(0, size).map((job) => ({ ...job, ...describe(job) }));
   const ids = [...new Set(items.flatMap(({ schoolId }) => (schoolId ? [schoolId] : [])))];

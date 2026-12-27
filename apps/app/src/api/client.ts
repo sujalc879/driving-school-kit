@@ -46,8 +46,15 @@ export function createApi(platform: Platform, baseUrl: string, version: string):
   };
 }
 
+/** Every browser and phone has its own words for a lost connection. */
+export function lostConnection(error: unknown) {
+  return error instanceof TypeError && /fetch|network|load failed/i.test(error.message);
+}
+
 export function errorMessage(error: unknown): string {
-  if (error instanceof TypeError)
-    return "Connection unavailable. Check your connection and try again.";
-  return error instanceof Error ? error.message : "Request failed. Try again.";
+  if (lostConnection(error)) return "Connection unavailable. Check your connection and try again.";
+  // A mistake in the app has a technical text that helps nobody.
+  const readable =
+    error instanceof ApiError || (error instanceof Error && error.constructor === Error);
+  return readable ? error.message : "Something went wrong. Try again.";
 }

@@ -8,6 +8,8 @@ import {
 } from "@ds/integrations/push";
 import { type PushJob, pushKindSchema } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
+import { UnrecoverableError } from "bullmq";
+import { log } from "../log.js";
 import { pushContent, pushFields } from "./content.js";
 
 /** Events that no worker holds. A claim older than two minutes belongs to a stopped one. */
@@ -19,8 +21,12 @@ export const claimable = (at: Date) =>
     ],
   }) satisfies Prisma.PushEventWhereInput;
 
-/** Expo refused this push for good, so another attempt can't help. */
-export class PushRefused extends Error {}
+/** Expo refused this push for good. Another try can't help, so it goes to the failed jobs. */
+export class PushRefused extends UnrecoverableError {
+  constructor(readonly code: string) {
+    super("Push was refused");
+  }
+}
 
 /** The phones on which this person is still signed in. */
 async function phones(tx: Tx, userId: string, at: Date) {
@@ -35,7 +41,8 @@ async function phones(tx: Tx, userId: string, at: Date) {
 
 /** Claim the event, check the recipient again and collect everything the driver needs. */
 async function begin({ schoolId, eventId: id }: PushJob, at: Date) {
-  return withSchool(schoolId, async (tx): Promise<PushMessage | undefined> => {
+  type Begun = { kind: string; message?: PushMessage };
+  return withSchool(schoolId, async (tx): Promise<Begun | undefined> => {
     const claim = await tx.pushEvent.updateMany({
       where: { id, ...claimable(at) },
       data: { status: "processing", claimedAt: at },
@@ -50,9 +57,10 @@ async function begin({ schoolId, eventId: id }: PushJob, at: Date) {
         where: { id },
         data: { status: "skipped", claimedAt: null, reason },
       });
-      return;
+      return { kind: event.kind };
     }
-    return { eventId: id, kind: pushKindSchema.parse(event.kind), ...content, devices };
+    const kind = pushKindSchema.parse(event.kind);
+    return { kind, message: { eventId: id, kind, ...content, devices } };
   });
 }
 
@@ -80,7 +88,10 @@ function settle(outcomes: PushOutcome[]) {
 export async function deliverPush(job: PushJob, driver: PushDriver, finalAttempt: boolean) {
   const { schoolId, eventId: id } = job;
   const at = now();
-  const message = await begin(job, at);
+  const begun = await begin(job, at);
+  // We help the school to get its connection back, whether or not the owner has a phone.
+  if (begun?.kind === "whatsapp_action_needed") log.error(begun.kind, { schoolId });
+  const message = begun?.message;
   if (!message) return;
   /** Save the outcome only while this worker still holds the event. */
   const finish = (
@@ -101,11 +112,11 @@ export async function deliverPush(job: PushJob, driver: PushDriver, finalAttempt
     const known = error instanceof PushError ? error : new PushError("push_failed", true);
     const final = finalAttempt || !known.retryable;
     await finish(final ? { status: "failed", reason: known.code } : { status: "pending" });
-    if (!known.retryable) throw new PushRefused("Push was refused");
-    throw new Error("Push was not accepted");
+    if (!known.retryable) throw new PushRefused(known.code);
+    throw new Error("Push was not accepted", { cause: error });
   }
   const dead = outcomes.flatMap((o) => ("error" in o && o.error === deadPhone ? [o.deviceId] : []));
   const result = settle(outcomes);
   await finish(result, (tx) => forgetPhones(tx, dead, at));
-  if (result.status === "failed") throw new PushRefused("Push was refused");
+  if (result.status === "failed") throw new PushRefused(result.reason ?? "expo_error");
 }

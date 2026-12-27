@@ -1,0 +1,13 @@
+# Send every log line to CloudWatch. deploy/server/driving-school.sh adds this file on AWS.
+x-cloudwatch: &cloudwatch
+  awslogs-region: ${AWS_REGION:?}
+  awslogs-group: ${LOG_GROUP:?}
+  # A slow connection to CloudWatch must not hold up the product.
+  mode: non-blocking
+  max-buffer-size: 4m
+
+services:
+  web: { logging: { driver: awslogs, options: { <<: *cloudwatch, awslogs-stream: web } } }
+  api: { logging: { driver: awslogs, options: { <<: *cloudwatch, awslogs-stream: api } } }
+  worker: { logging: { driver: awslogs, options: { <<: *cloudwatch, awslogs-stream: worker } } }
+  redis: { logging: { driver: awslogs, options: { <<: *cloudwatch, awslogs-stream: redis } } }

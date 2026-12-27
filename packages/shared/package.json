@@ -13,7 +13,9 @@
     "./time": "./src/time.ts",
     "./contract": "./src/contract/index.ts",
     "./errors": "./src/errors.ts",
+    "./error-report": "./src/error-report.ts",
     "./phone": "./src/phone.ts",
+    "./settings": "./src/settings.ts",
     "./schools": "./src/schools.ts",
     "./version": "./src/version.ts"
   },

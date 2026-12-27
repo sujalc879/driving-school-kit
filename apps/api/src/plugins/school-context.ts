@@ -70,6 +70,7 @@ export function installSchoolContext(app: FastifyInstance, publish: Publish) {
           options,
         ),
       publish,
+      app.monitor,
     );
   });
   app.addHook("preHandler", async (request) => {

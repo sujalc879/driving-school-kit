@@ -308,12 +308,11 @@ Each milestone lists the **scope** (what Codex builds), the **architecture secti
 - `docs/RUNBOOK.md` (deploy, rollback, restore a backup, rotate secrets, handle a data breach).
 - A staging environment.
 
-**You do (AWS console, with Codex's runbook):**
-- RDS PostgreSQL in ap-south-1 (automated backups on, private subnet).
-- An EC2 instance (start small, ARM is fine) with an SSM role.
-- S3 buckets (private, encrypted, versioned receipts prefix) and CloudFront for the web build.
-- Secrets Manager entries; DNS for `api.` and `app.`.
-- Run the database role bootstrap once.
+**You do, with [`docs/RUNBOOK.md`](RUNBOOK.md):**
+- Prepare the AWS account and create the test server from the template (chapters 1 and 2). It includes the database, files, secrets, logs and alarms.
+- Point `app-staging.` and `api-staging.` of your domain to the server.
+- Create the GitHub environment `staging` and protect `main`.
+- Press **Deploy**, create the first admin and connect Sentry (chapter 3).
 
 **You check**
 - The staging URL works on the web and phone.

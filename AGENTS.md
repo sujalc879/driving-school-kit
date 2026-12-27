@@ -22,8 +22,11 @@ apps/worker        BullMQ workers + scheduled jobs (PDF, WhatsApp, push, exports
 apps/app           Expo Router app: owner + trainer (native + web), admin (web only)
 packages/db        Prisma schema + migrations (incl. hand-written SQL for RLS), withSchool()/withPlatform(), seed
 packages/shared    Zod schemas (the API contract), money/date/receipt helpers, permission map
-packages/integrations  Adapters with fakes: whatsapp (meta|fake), storage (s3|local), push (expo|fake), pdf (playwright)
-docs/              Architecture, decisions, research, build guide, ExecPlans (docs/plans/)
+packages/integrations  Adapters with fakes: whatsapp (meta|fake), storage (s3|local), push (expo|fake), pdf (playwright); monitoring (log lines, Sentry)
+e2e/               Playwright test of a school's first day on the production images
+docker/            Images, Caddy, local database roles, stand-ins for the rehearsal
+deploy/            AWS template, server script and release script (docker-compose.prod.yml belongs to them)
+docs/              Architecture, decisions, research, build guide, runbook, ExecPlans (docs/plans/)
 ```
 
 Package names use the `@ds/` scope (e.g. `@ds/api`, `@ds/db`).
@@ -45,6 +48,9 @@ pnpm typecheck                  # tsc --noEmit in every package
 pnpm test                       # Vitest; uses the driving_school_test database
 pnpm verify                     # lint + typecheck + test. Must pass before you say a task is done.
 pnpm --filter @ds/api test -- src/modules/payments   # one package / one folder
+pnpm rehearsal up               # production on this computer: real images and server script, stand-ins for AWS
+pnpm e2e                        # browser test against the running rehearsal; CI runs both
+pnpm rehearsal down             # remove it with its data (never touches the development database)
 ```
 
 If a command above doesn't exist yet, you are probably in milestone M0: create it.
@@ -65,7 +71,7 @@ For any milestone, any feature touching more than one package, and any significa
    - Every tenant table has `school_id uuid NOT NULL`, RLS enabled **and forced**, and the policies in `packages/db/AGENTS.md`.
    - Touch tenant data only inside `withSchool(schoolId, tx => …)`, using the `tx` it gives you. `@ds/db` does **not** export a raw `PrismaClient`; don't create one anywhere else (a query outside the transaction sees zero rows).
    - `school_id` comes from the authenticated session, **never** from the request body, query or path.
-   - `withPlatform()` (the `app_admin` role) is allowed only in `/v1/admin/*` routes and in job schedulers that list schools. Per-school work inside a job still uses `withSchool()`.
+   - `withPlatform()` (the `app_admin` role) is allowed only in `/v1/admin/*` routes, in job schedulers that list schools, and in commands that a person runs on the server itself (`apps/api/src/cli/`, `apps/worker/src/self-check.ts`). Per-school work inside a job still uses `withSchool()`.
 2. **Money** is integer paise (`number`, never float arithmetic on rupees). Convert to rupees only for display, with `formatINR()` from `@ds/shared`.
 3. **Time.**
    - The database stores UTC `timestamptz`. Business dates use `Asia/Kolkata`.
@@ -90,6 +96,8 @@ For any milestone, any feature touching more than one package, and any significa
 9. **Audit.** Every create, update, void and delete on students, enrollments, class_sessions, payments, school_holidays and whatsapp_accounts writes `audit_log` in the same transaction.
 10. **No real network in tests.** Use the fake adapters (`WHATSAPP_DRIVER=fake`, `PUSH_DRIVER=fake`, `STORAGE_DRIVER=local`). Tests must pass offline and with no secrets.
 11. **Secrets.** Never commit secrets or real phone numbers. Add every new env var to `.env.example` with a safe placeholder and a comment.
+12. **Logs.** Write log lines and error reports only with `monitor()` from `@ds/integrations/monitoring` (`reportError()` in the app). They hold IDs and codes, never a name, phone number, address with search text, token, body or an error's text. Give an unexpected error to it as the third argument instead of describing it.
+13. **Deployment.** The Deploy workflow starts only by hand, only from `main`, and never stores an AWS key. Every migration must also work with the version before it, because going back does not undo it.
 
 ## Coding conventions
 
@@ -141,6 +149,8 @@ When reviewing a change, flag:
 - a WhatsApp send path that skips the sending gate (rule 7);
 - trainer-facing responses that include fee/payment/balance fields;
 - a new tenant table without forced RLS, both policies, composite FKs and a cross-tenant test;
-- new env vars missing from `.env.example`, or secrets/real phone numbers in code, fixtures or logs.
+- new env vars missing from `.env.example`, or secrets/real phone numbers in code, fixtures or logs;
+- a log line or error report that doesn't go through `monitor()`, or a new log field that could hold private data;
+- a new trigger, a stored key or wider rights in `.github/workflows/` or `deploy/`.
 
 Leave formatting and lint issues to CI.

@@ -1,7 +1,9 @@
 import { today } from "@ds/shared/time";
 import {
   focusManager,
+  MutationCache,
   onlineManager,
+  QueryCache,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -10,16 +12,25 @@ import { Slot } from "expo-router";
 import { useEffect } from "react";
 import { AppState, Platform, Text } from "react-native";
 import { AuthProvider } from "../src/auth/context";
+import { reportError, ScreenName, startMonitoring } from "../src/monitoring";
 import { PushRegistration } from "../src/push";
 import { styles } from "../src/ui/forms";
 
+// Expo Router shows this instead of a screen that fails.
+export { ErrorScreen as ErrorBoundary } from "../src/monitoring";
+
+startMonitoring();
+const onError = (error: unknown) => reportError("query_failed", error);
 const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: { queries: { retry: 3 }, mutations: { retry: false, networkMode: "always" } },
 });
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <ScreenName />
         <NetworkBanner />
         <PushRegistration />
         <Slot />

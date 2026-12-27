@@ -8,11 +8,8 @@ import { classroom } from "../../trainer/fixtures.js";
 import { adminFixture } from "../fixtures.js";
 
 const { app, admin, call, signIn } = adminFixture();
-// Plugins load when the app becomes ready, so this sees every route it will have.
-const routes: { method: string; url: string }[] = [];
-app.addHook("onRoute", ({ method, url }) => {
-  for (const one of [method].flat()) if (one !== "HEAD") routes.push({ method: one, url });
-});
+// Plugins load when the app becomes ready. Then this has every route.
+const routes = app.endpoints;
 // A read route with a bug. It must not be able to change a school through the support view.
 const buggy = "/v1/owner/test-writes";
 app.get(buggy, { config: { roles: ["owner"] } }, (req) =>

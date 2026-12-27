@@ -6,10 +6,14 @@
 src/server.ts                 builds the Fastify app (exported for tests via buildApp())
 src/plugins/auth.ts           verifies the access JWT → request.session { userId, schoolId, role }
 src/plugins/school-context.ts helper: req.withSchool(fn) = withSchool(req.session.schoolId, fn)
-src/plugins/errors.ts         maps thrown AppError / Zod errors to the standard error shape
+src/plugins/errors.ts         maps thrown AppError / Zod errors to the standard error shape and reports our own failures
+src/plugins/endpoints.ts      remembers every address, for the cross-school test
+src/plugins/request-log.ts    one log line per request, without private data
+src/queue-watch.ts            reports jobs that no worker takes
 src/plugins/app-version.ts    reads X-App-Version; returns 426 below MIN_APP_VERSION
 src/modules/<feature>/        routes.ts, service.ts, schema.ts (re-exports @ds/shared/contract), *.test.ts
 src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
+src/cli/                      commands for a server: setup, keys, admin (see docs/RUNBOOK.md)
 ```
 
 ## Request rules
@@ -21,8 +25,10 @@ src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
 - Every owner GET route also gets a read-only copy for the admin's support view (`src/plugins/support-view.ts`). Its handler must use `req.withSchool` and must not write or lock rows. Add a sample address to `src/modules/admin/support/support.test.ts` when you add a route.
 - Creates that the app may retry (admission, payment) require a `clientRequestId` in the body. If that ID already exists, return the stored result with 200 instead of 201.
 - Enqueue jobs after the transaction commits (use the `afterCommit` helper), never inside it.
+- Log only through `app.monitor`, with the fields in `@ds/integrations/monitoring`. Never log an address, a body or an error's text. Give an `AppError` with a 5xx status its `cause`, so that the log can say why.
 - Pagination: cursor-based (`?cursor=&limit=`, max 100).
-- Rate limits: login 5 / 15 min per normalized login identifier + IP; everything else 300 / min per user.
+- Rate limits: login 5 / 15 min per normalized login identifier + IP and 100 / 15 min per IP; everything else 300 / min per user. `src/plugins/proxy.ts` decides whose IP that is.
+- Read settings with `setting()` from `@ds/shared/settings`. It names a missing one in the log without its value. Production refuses to start without its choices.
 
 ## Auth
 
@@ -40,4 +46,5 @@ src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
 
 - Use `buildApp()` + `app.inject()` against the test database. No HTTP server, no network.
 - Each module has at least: a happy path, validation failure, wrong role (403), and cross-tenant access (404 — don't reveal that the record exists).
+- `src/cross-school/` tries every address of the running API with another school's records. A new address, or a new ID in an old contract, fails until `requests.ts` has a valid sample request. An address without a sign-in must be on its short list of public ones, with the reason.
 - Use the factories in `@ds/db/test`. Set the clock with `setTestNow('2026-12-08T07:00:00+05:30')`.

@@ -13,7 +13,7 @@ export async function expireSchools(at = now()) {
     planStatus: { in: ["trial", "active"] },
     planExpiresAt: { lte: at },
   } satisfies Prisma.SchoolWhereInput;
-  let failed = false;
+  const errors: unknown[] = [];
   const expire = (schoolId: string) =>
     withSchool(schoolId, async (tx) => {
       // The admin may be extending or suspending this plan right now.
@@ -36,9 +36,7 @@ export async function expireSchools(at = now()) {
       });
     });
   await eachSchool(async (schoolId) => {
-    await expire(schoolId).catch(() => {
-      failed = true;
-    });
+    await expire(schoolId).catch((error) => errors.push(error));
   }, due);
-  if (failed) throw Error("Subscription expiry is incomplete");
+  if (errors.length) throw new AggregateError(errors, "Subscription expiry is incomplete");
 }

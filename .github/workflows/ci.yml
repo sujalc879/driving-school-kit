@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+# The tests need to read the code and nothing else.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -36,6 +40,7 @@ jobs:
       TEST_DATABASE_URL: postgres://app_user:app_user@localhost:5432/driving_school_test
       TEST_DATABASE_ADMIN_URL: postgres://app_admin:app_admin@localhost:5432/driving_school_test
       TEST_DATABASE_MIGRATE_URL: postgres://app_owner:app_owner@localhost:5432/driving_school_test
+      TEST_DATABASE_ROOT_URL: postgres://postgres:postgres@localhost:5432/postgres
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-secret-ci-only-secret-ci-only
       REFRESH_TOKEN_PEPPER: ci-only-demo-refresh-pepper-at-least-32-bytes
@@ -63,3 +68,22 @@ jobs:
         run: |
           export DATA_ENCRYPTION_KEY="$(openssl rand -base64 32)"
           pnpm verify
+
+  # The same images and commands as on a real server, from an empty database to a receipt.
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @ds/e2e exec playwright install --with-deps chromium
+      - run: pnpm rehearsal up
+      - run: pnpm e2e
+      - name: What the programs wrote
+        if: failure()
+        run: pnpm rehearsal logs --tail 200

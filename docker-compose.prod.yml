@@ -1,0 +1,168 @@
+# Production on one server: Caddy, API, worker and Redis. PostgreSQL and files live outside.
+# deploy/server/driving-school.sh runs it, on AWS and in a rehearsal (scripts/rehearsal.sh), and
+# collects every value in ${...}. Each container gets only what it needs. Only "setup" and
+# "migrate" ever see the owner's database password.
+name: driving-school
+
+x-container: &container
+  restart: unless-stopped
+  init: true
+  # A program that is broken into can neither change its own files nor gain rights.
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-command: &command
+  profiles: [commands]
+  restart: "no"
+  networks: [inside]
+  # "admin" shows a password. What a command prints is for the person who runs it, not for a log.
+  logging: { driver: none }
+
+x-programs: &programs
+  APP_ENV: ${APP_ENV:?}
+  APP_RELEASE: ${APP_RELEASE:?}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  DATABASE_URL: ${DATABASE_URL:?}
+  DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
+  REDIS_URL: redis://redis:6379
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?}
+  STORAGE_DRIVER: ${STORAGE_DRIVER:?}
+  STORAGE_LOCAL_DIR: ${STORAGE_LOCAL_DIR:-}
+  AWS_REGION: ${AWS_REGION:-}
+  S3_BUCKET: ${S3_BUCKET:-}
+  # Keep fake until docs/plans/M7-whatsapp.md records the Android walkthrough and the Meta test.
+  WHATSAPP_DRIVER: ${WHATSAPP_DRIVER:?}
+  META_APP_ID: ${META_APP_ID:-}
+  META_APP_SECRET: ${META_APP_SECRET:-}
+  META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v25.0}
+
+x-secrets: &secrets
+  DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
+  REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:?}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?}
+
+services:
+  web:
+    <<: *container
+    image: ${REGISTRY:?}/web:${APP_RELEASE:?}
+    cap_add: [NET_BIND_SERVICE]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      APP_HOST: ${APP_HOST:?}
+      API_HOST: ${API_HOST:?}
+      SENTRY_ORIGIN: ${SENTRY_ORIGIN:-}
+      CADDY_OPTION: ${CADDY_OPTION:-}
+      XDG_CONFIG_HOME: /tmp
+    volumes: ["certificates:/data"]
+    networks: [outside]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      start_interval: 1s
+      retries: 3
+
+  api:
+    <<: *container
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    environment:
+      <<: [*programs, *secrets]
+      APP_URL: https://${APP_HOST:?}
+      MIN_APP_VERSION: ${MIN_APP_VERSION:-0.0.0}
+      META_ES_CONFIG_ID: ${META_ES_CONFIG_ID:-}
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
+    networks: [outside, inside]
+    depends_on:
+      redis: { condition: service_healthy }
+    stop_grace_period: 20s
+
+  worker:
+    <<: *container
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
+    environment:
+      <<: *programs
+      PUSH_DRIVER: ${PUSH_DRIVER:?}
+      EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+    networks: [inside]
+    depends_on:
+      redis: { condition: service_healthy }
+    # Chromium keeps its pages here.
+    shm_size: 256m
+    # It finishes the job at hand and gives up after ten seconds.
+    stop_grace_period: 20s
+
+  redis:
+    <<: *container
+    image: redis:7.4-alpine
+    # Waiting jobs survive a restart, and a full Redis refuses new ones instead of losing old ones.
+    # PostgreSQL has the truth: the worker adds every job again that Redis loses.
+    command: [redis-server, --appendonly, "yes", --maxmemory, 128mb, --maxmemory-policy, noeviction]
+    user: "999:1000"
+    volumes: ["jobs:/data"]
+    networks: [inside]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      start_period: 10s
+      start_interval: 1s
+      retries: 5
+
+  # ---- One-time commands: docker compose run --rm <name> ----
+  setup:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    command: [node, --enable-source-maps, apps/api/dist/setup.js]
+    environment:
+      # Passed on as it is. AWS chooses this password, and it may contain any character.
+      DATABASE_MASTER_SECRET:
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:?}
+      DATABASE_URL: ${DATABASE_URL:?}
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
+
+  migrate:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
+    working_dir: /app/packages/db
+    command: [node, ../../node_modules/prisma/build/index.js, migrate, deploy]
+    environment:
+      DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:?}
+      CHECKPOINT_DISABLE: "1"
+      HOME: /tmp
+
+  check:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
+    entrypoint: [node, --enable-source-maps, apps/worker/dist/check.js]
+    environment: *programs
+    shm_size: 256m
+
+  keys:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    command: [node, --enable-source-maps, apps/api/dist/keys.js]
+    environment: *secrets
+
+  admin:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    entrypoint: [node, --enable-source-maps, apps/api/dist/admin.js]
+    environment:
+      DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
+      APP_URL: https://${APP_HOST:?}
+
+networks:
+  # Caddy reaches the API and nothing else.
+  outside:
+  inside:
+
+volumes:
+  certificates:
+  jobs:

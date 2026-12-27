@@ -1,8 +1,12 @@
+import { type Monitor, monitor } from "@ds/integrations/monitoring";
+import { storageSettings } from "@ds/integrations/storage";
 import { whatsappServer } from "@ds/integrations/whatsapp";
 import { notFoundResponseSchema } from "@ds/shared/contract";
 import { NOT_FOUND } from "@ds/shared/errors";
+import { setting } from "@ds/shared/settings";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { z } from "zod";
@@ -29,35 +33,52 @@ import { trainerRoutes } from "./modules/trainer/routes.js";
 import { type Publish, publisher } from "./plugins/after-commit.js";
 import { installAppVersion } from "./plugins/app-version.js";
 import { installAuth } from "./plugins/auth.js";
+import { recordEndpoints } from "./plugins/endpoints.js";
 import { installErrors } from "./plugins/errors.js";
+import { fromCaddy } from "./plugins/proxy.js";
+import { genReqId, installRequestLog } from "./plugins/request-log.js";
 import { installSchoolContext } from "./plugins/school-context.js";
 import { installSupportView } from "./plugins/support-view.js";
 import { whatsappWebhook } from "./webhooks/whatsapp.js";
-
-const settingsSchema = z.object({
-  databaseUrl: z.url({ protocol: /^postgres(?:ql)?$/ }),
-  redisUrl: z.url({ protocol: /^rediss?$/ }),
-  appUrl: z.url({ protocol: /^https?$/ }),
-});
 
 const routeNotFound = notFoundResponseSchema.parse({
   error: { code: NOT_FOUND, message: "Route not found", details: {} },
 });
 
-export function buildApp(options: { publish?: Publish; jobs?: JobReader } = {}) {
-  const settings = settingsSchema.parse({
-    databaseUrl:
-      process.env.NODE_ENV === "test" ? process.env.TEST_DATABASE_URL : process.env.DATABASE_URL,
-    redisUrl: process.env.REDIS_URL,
-    appUrl: process.env.APP_URL ?? "http://localhost:8081",
-  });
+type AppOptions = { publish?: Publish; jobs?: JobReader; monitor?: Monitor };
 
+export function buildApp(options: AppOptions = {}) {
+  const production = process.env.NODE_ENV === "production";
+  const database = process.env.NODE_ENV === "test" ? "TEST_DATABASE_URL" : "DATABASE_URL";
+  const web = z.url({ protocol: production ? /^https$/ : /^https?$/ });
+  const settings = {
+    databaseUrl: setting(database, z.url({ protocol: /^postgres(?:ql)?$/ })),
+    redisUrl: setting("REDIS_URL", z.url({ protocol: /^rediss?$/ })),
+    appUrl: setting("APP_URL", production ? web : web.default("http://localhost:8081")),
+  };
+  storageSettings();
   const whatsapp = whatsappServer();
 
-  const app = Fastify();
+  const app = Fastify({ genReqId, trustProxy: production ? fromCaddy : false });
+  recordEndpoints(app);
+  installRequestLog(app, options.monitor ?? monitor("api"));
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   app.setNotFoundHandler((_request, reply) => reply.code(404).send(routeNotFound));
+  // Answers are private data for our own app. A browser must not keep, show, guess or embed
+  // them. A route can still set its own rule.
+  app.addHook("onRequest", async (_request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+  });
+  app.register(helmet, {
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    },
+    crossOriginResourcePolicy: { policy: "same-site" },
+    strictTransportSecurity: { maxAge: 31_536_000, includeSubDomains: false },
+    xFrameOptions: { action: "deny" },
+  });
   app.register(cors, {
     origin: new URL(settings.appUrl).origin,
     credentials: true,

@@ -3,6 +3,7 @@ import { whatsappDestination } from "@ds/shared";
 import { type WaJob, waJobSchema } from "@ds/shared/contract";
 import { DelayedError, Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { queueWarning, runJob } from "../run-job.js";
 import { connectSchool } from "./connect.js";
 import { checkHealth } from "./health.js";
 import { processCallback } from "./inbound.js";
@@ -33,14 +34,14 @@ export async function startWhatsapp(driver = whatsappDriver()) {
   const queue = new Queue("whatsapp", {
     connection: { ...connection, commandTimeout: 5000, maxRetriesPerRequest: 1 },
   });
-  const warn = () => console.error("WhatsApp queue unavailable");
+  const warn = queueWarning("whatsapp");
   queue.on("error", warn);
   try {
     await registerHealth(queue);
     const worker = new Worker<unknown>(
       "whatsapp",
-      async (job, token) => {
-        try {
+      (job, token) =>
+        runJob("whatsapp", job, async (last) => {
           if (job.name === "whatsapp.hourly") {
             z.strictObject({}).parse(job.data);
             return await scheduleHealth(queue, driver.name);
@@ -48,22 +49,14 @@ export async function startWhatsapp(driver = whatsappDriver()) {
           const data = waJobSchema.parse(job.data);
           const { task, jobId } = whatsappDestination(data);
           if (job.name !== task || job.id !== jobId) throw Error();
-          const next = await processWhatsapp(
-            data,
-            driver,
-            job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
-          );
-          // The rows are committed. The sweeper adds any job that Redis refuses.
-          await Promise.all(next.map((item) => addWhatsapp(queue, item))).catch(warn);
-        } catch (error) {
-          if (error instanceof Deferred) {
+          const next = await processWhatsapp(data, driver, last).catch(async (error) => {
+            if (!(error instanceof Deferred)) throw error;
             await job.moveToDelayed(+error.until, token);
             throw new DelayedError();
-          }
-          // Provider and payload details stay out of Redis.
-          throw Error("WhatsApp job failed");
-        }
-      },
+          });
+          // The rows are committed. The sweeper adds any job that Redis refuses.
+          await Promise.all(next.map((item) => addWhatsapp(queue, item))).catch(warn);
+        }),
       // One slow answer from Meta must not hold up other schools.
       { connection, concurrency: 5 },
     );

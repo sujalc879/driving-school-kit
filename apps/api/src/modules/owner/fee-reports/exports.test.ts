@@ -76,6 +76,7 @@ it("rolls back both the audit and outbox without publishing", async () => {
           }),
         ),
       publish,
+      rollback.app.monitor,
     ),
   ).rejects.toThrow("Rejected after insertion");
   expect(publish).not.toHaveBeenCalled();
@@ -125,13 +126,17 @@ const publish = vi.fn(async () => {
 });
 const deferred = fixture({ publish });
 it("leaves the pending request recoverable when publishing fails", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(deferred.app.monitor, "warn");
   try {
     const data = input();
     const response = await deferred.call("POST", path, data);
     expect(response.statusCode).toBe(202);
     const { id } = exportStateSchema.parse(response.json());
-    expect(warn).toHaveBeenCalledWith("Outbox enqueue deferred");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "job_deferred",
+      { queue: "reports", job: "report.export", schoolId: deferred.schoolId },
+      Error("Redis offline"),
+    );
     expect((await deferred.call("POST", path, data)).statusCode).toBe(200);
     expect(publish).toHaveBeenCalledTimes(1);
     expect((await deferred.call("GET", `${path}/${id}`)).json().status).toBe("pending");

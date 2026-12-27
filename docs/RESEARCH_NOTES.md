@@ -75,6 +75,8 @@ External facts this design depends on. Each has a source to re-check before you 
 - The DPDP Rules were notified on 13 Nov 2025.
 - The core obligations apply after 18 months, around **13 May 2027**. These are notice and consent, security safeguards, breach notification, erasure, and children's data with verifiable parental consent (Rule 10).
 - Sources: https://www.barandbench.com/view-point/meity-notifies-final-digital-personal-data-protection-rules-2025 · https://www.legal500.com/developments/?p=53484
+- **After a breach** (checked 27 Dec 2026). Rule 7: the data fiduciary, for us the school, tells the Data Protection Board and each person concerned without delay, and sends details to the Board within 72 hours. Sources: https://dpdpa.com/dpdparules/rule7.html · https://www.taxmann.com/post/blog/personal-data-breach-intimation-rule-7-dpdp
+- **CERT-In** (directions of 28 April 2022, in force since 27 June 2022). Companies report a cyber incident within 6 hours after noticing it, and keep logs for 180 days in India. Sources: https://pib.gov.in/PressReleasePage.aspx?PRID=1820904 · https://www.linklaters.com/en/insights/blogs/digilinks/2022/may/india-new-and-onerous-cyber-security-framework-and-breach-reporting-obligations
 - → ADR-017: DOB is required, guardian consent is required for under-18s, and the Terms state that schools are fiduciaries and we are the processor. **Get legal review before launch.**
 
 ## 3b. Prisma ORM 7 (ADR-019)
@@ -84,6 +86,17 @@ External facts this design depends on. Each has a source to re-check before you 
 - Datasource URLs (including the shadow DB) live in `prisma.config.ts`.
 - With the `pg` adapter there is no connection timeout by default; Prisma 6 used 5 s. Set one explicitly.
 - Sources: https://www.prisma.io/docs/guides/upgrade-prisma-orm/v7 · https://www.prisma.io/docs/orm/v7/core-concepts/supported-databases/database-drivers
+
+## 3c. AWS and GitHub Actions (checked 27 Dec 2026)
+
+- **GitHub's sign-in token.** Repositories created after 15 July 2026 have fixed ID numbers in its subject: `repo:OWNER@OWNER-ID/REPO@REPO-ID:environment:NAME`. Many guides still show the form without numbers. A trust rule in AWS needs the new one.
+  - Source: https://docs.github.com/en/actions/reference/security/oidc
+- **New AWS accounts.** An account on the Free plan can't use everything. After an upgrade to the Paid plan, unused credits stay and are used first.
+  - Source: https://aws.amazon.com/free/faqs/
+- **Restore of a PostgreSQL database.** The restore commands of RDS switch on the managed master password for Oracle only. CloudFormation does it in a second step. A changed `MasterUsername` in a template creates a new, empty database.
+  - Source: the parameter texts in the AWS command line, and https://github.com/aws-cloudformation/aws-cloudformation-resource-providers-rds (archived, branch `master`)
+- **Amazon Linux 2023** offers Docker 25 but no Docker Compose. `deploy/aws.yaml` downloads Compose from GitHub with a fixed checksum.
+- → ADR-033.
 
 ## 4. Codex (how this kit is laid out)
 

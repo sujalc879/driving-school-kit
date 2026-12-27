@@ -81,7 +81,7 @@ export function Choice({
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked: selected, disabled }}
+      aria-checked={selected}
       onPress={onPress}
       disabled={disabled}
       style={[ui.choice, selected && ui.selected, disabled && styles.disabled]}

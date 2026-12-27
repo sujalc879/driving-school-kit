@@ -4,6 +4,7 @@ import { whatsappDestination } from "@ds/shared";
 import { type WaJob, waJobSchema } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import type { Queue } from "bullmq";
+import { log } from "../log.js";
 import { eachSchool, pageSize, pages } from "../paging.js";
 import { failSignup, signupStages } from "./connect.js";
 import { staleBefore } from "./records.js";
@@ -44,7 +45,7 @@ async function recover(queue: WhatsappQueue, job: WaJob) {
     data.data.schoolId === job.schoolId
   )
     return true;
-  console.warn("WhatsApp recovery job does not match its record");
+  log.warn("job_mismatch", { queue: "whatsapp", schoolId: job.schoolId });
   return false;
 }
 

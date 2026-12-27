@@ -1,6 +1,7 @@
 import { reportJobSchema } from "@ds/shared/contract";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { queueWarning, runJob } from "../run-job.js";
 import { exportReport } from "./jobs.js";
 import { sweepReports } from "./sweep.js";
 
@@ -9,20 +10,17 @@ export async function startReports() {
   const queue = new Queue("reports", {
     connection: { ...connection, commandTimeout: 5000, maxRetriesPerRequest: 1 },
   });
-  const warn = () => console.error("Report queue unavailable");
+  const warn = queueWarning("reports");
   queue.on("error", warn);
   try {
     const worker = new Worker<unknown>(
       "reports",
-      async (job) => {
-        try {
+      (job) =>
+        runJob("reports", job, async (last) => {
           const data = reportJobSchema.parse(job.data);
           if (job.name !== "report.export" || job.id !== data.exportId) throw Error();
-          await exportReport(data, undefined, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
-        } catch {
-          throw Error("Report job failed");
-        }
-      },
+          await exportReport(data, undefined, last);
+        }),
       { connection },
     );
     worker.on("error", warn);

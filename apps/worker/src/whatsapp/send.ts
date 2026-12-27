@@ -214,7 +214,7 @@ export async function sendMessage(
         tx.message.updateMany({ where: { id, claimId, dispatchStartedAt: null }, data: released }),
       );
     if (waiting) return;
-    throw new Error("WhatsApp message could not be prepared");
+    throw new Error("WhatsApp message could not be prepared", { cause: error });
   }
   if (!ready) return;
   let result: Result;
@@ -226,7 +226,7 @@ export async function sendMessage(
     else result = { rejected: error.code, final: finalAttempt || !error.retryable };
     await finish(message, result);
     if ("rejected" in result && error instanceof WhatsappError && error.retryable)
-      throw new Error("WhatsApp message was not accepted");
+      throw new Error("WhatsApp message was not accepted", { cause: error });
     return;
   }
   await finish(message, result);

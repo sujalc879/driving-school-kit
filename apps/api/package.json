@@ -4,24 +4,25 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node ../../scripts/bundle.mjs src/index.ts src/cli/admin.ts src/cli/keys.ts src/cli/setup.ts",
     "typecheck": "tsc --noEmit",
     "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts",
     "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
     "@ds/db": "workspace:*",
+    "@ds/integrations": "workspace:*",
     "@ds/shared": "workspace:*",
     "@fastify/cookie": "^11",
     "@fastify/cors": "^11.0.0",
+    "@fastify/helmet": "^13",
     "@node-rs/argon2": "^2",
+    "bullmq": "^6.7.13",
     "fastify": "^5.6.0",
     "fastify-type-provider-zod": "^6.0.0",
     "ioredis": "^5.8.0",
     "jose": "^6",
     "otpauth": "^9",
-    "zod": "^4.1.0",
-    "@ds/integrations": "workspace:*",
-    "bullmq": "^6.7.13"
+    "zod": "^4.1.0"
   }
 }

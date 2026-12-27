@@ -11,6 +11,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./setup": "./src/setup.ts",
     "./test": "./test/helpers.ts"
   },
   "dependencies": {

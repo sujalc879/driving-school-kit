@@ -14,6 +14,7 @@ app/(admin)/schools/…, messages.tsx, jobs.tsx, templates.tsx, audit.tsx
 src/api/client.ts          fetch wrapper: base URL, auth header, refresh on 401, X-App-Version, error mapping
 src/api/hooks/*.ts         TanStack Query hooks per feature; types from @ds/shared/contract
 src/admin/                 admin navigation, texts and the support bar
+src/monitoring/            error reports without private data, and the page for a screen that failed
 src/auth/                  token storage: SecureStore on native, cookie (credentials: 'include') on web
 src/ui/                    small component kit: Button (min 48 px), Card, Field, Money, DateText, EmptyState, ErrorBanner
 src/lib/format.ts          re-exports formatINR, formatDate, formatTime from @ds/shared
@@ -32,6 +33,7 @@ src/lib/format.ts          re-exports formatINR, formatDate, formatTime from @ds
 - **Calling:** `Linking.openURL('tel:' + phone)`.
 - **Files:** receipts and exports open through `expo-sharing` on native, and as a download link on the web.
 - **Push:** `src/push/`, native only. Screens import `src/push`, which is empty on the web. Only `device.ts` touches `expo-notifications`, and it loads the module only outside Expo Go and with an Expo project ID. Explain first, then let the phone ask. Register again at each start with `POST /v1/devices`; signing out removes the token on the server. A push carries only its kind, and `screen.ts` decides where a tap leads.
+- **Errors:** show `errorMessage(error)`, never `error.message` of an unknown error. `useAction` and the query client report mistakes of the app through `reportError()`. It drops what belongs to a normal day (an answer of the API, a lost connection, a text of ours) and never sends an error's text, an address or a record. Sentry loads with the first report, because its script is as big as half the app.
 - **Accessibility and sunlight:** minimum touch target 48 px, body text ≥ 16 px, WCAG AA contrast, no meaning carried by colour alone.
 - **WhatsApp connect (owner):** the web page loads Meta's JS SDK and runs Embedded Signup. On native, the Settings button opens that web page in the browser (`expo-web-browser`).
 - Keep screens thin. Logic and formatting belong in hooks and `@ds/shared`.

@@ -1,8 +1,10 @@
 import { pushDriver } from "@ds/integrations/push";
 import { pushJobSchema } from "@ds/shared/contract";
-import { Queue, UnrecoverableError, Worker } from "bullmq";
+import { Queue, Worker } from "bullmq";
 import { z } from "zod";
-import { deliverPush, PushRefused } from "./deliver.js";
+import { log } from "../log.js";
+import { queueWarning, runJob } from "../run-job.js";
+import { deliverPush } from "./deliver.js";
 import { checkPushReceipts } from "./receipts.js";
 import { recoverPushes } from "./recover.js";
 
@@ -43,7 +45,7 @@ export async function startPush(driver = pushDriver(), name = "push") {
         registered || attempt <= 3 ? Math.min(attempt * 250, 5000) : null,
     },
   });
-  const warn = () => console.error("Push queue unavailable");
+  const warn = queueWarning("push");
   queue.on("error", warn);
   try {
     await registerReceiptCheck(queue);
@@ -54,21 +56,16 @@ export async function startPush(driver = pushDriver(), name = "push") {
   }
   const worker = new Worker<unknown>(
     name,
-    async (job) => {
-      try {
+    (job) =>
+      runJob("push", job, async (last) => {
         if (job.name === receipts) {
           z.strictObject({}).parse(job.data);
           return await checkPushReceipts(driver);
         }
         const data = pushJobSchema.parse(job.data);
         if (job.name !== "push.send" || job.id !== data.eventId) throw Error();
-        await deliverPush(data, driver, job.attemptsMade + 1 >= (job.opts.attempts ?? 1));
-      } catch (error) {
-        // Nothing that Expo said goes to Redis. A refusal goes straight to the failed jobs.
-        if (error instanceof PushRefused) throw new UnrecoverableError("Push was refused");
-        throw Error("Push job failed");
-      }
-    },
+        await deliverPush(data, driver, last);
+      }),
     // One slow answer from Expo must not hold up other pushes.
     { connection, concurrency: 5 },
   );
@@ -77,7 +74,7 @@ export async function startPush(driver = pushDriver(), name = "push") {
   function scan() {
     scanning ??= restoreReceiptCheck(queue)
       .then(() => recoverPushes(queue))
-      .catch(warn)
+      .catch((error) => log.warn("scan_failed", { queue: "push" }, error))
       .finally(() => {
         scanning = undefined;
       });

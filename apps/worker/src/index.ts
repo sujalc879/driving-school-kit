@@ -1,6 +1,9 @@
 import { disconnectDatabase } from "@ds/db";
+import { reportCrashes } from "@ds/integrations/monitoring";
+import { storageSettings } from "@ds/integrations/storage";
 import { closePdfBrowser } from "./documents.js";
 import { startHeartbeat } from "./heartbeat.js";
+import { log } from "./log.js";
 import { startPush } from "./push/queue.js";
 import { startReceipts } from "./receipts/queue.js";
 import { startReports } from "./reports/queue.js";
@@ -20,6 +23,8 @@ async function main() {
     await disconnectDatabase();
   }
   try {
+    // Stop here rather than after the first receipt.
+    storageSettings();
     const { queue, worker } = await startHeartbeat();
     consumers.push(async () => {
       await worker.close();
@@ -40,26 +45,30 @@ async function main() {
   async function shutdown() {
     // Redis can disappear while BullMQ is acknowledging the last job.
     const deadline = setTimeout(() => {
-      console.error("Heartbeat worker shutdown timed out");
+      log.error("stop_timed_out");
       process.exit(1);
     }, 10_000).unref();
     try {
       await close();
       clearTimeout(deadline);
-    } catch {
-      console.error("Could not close the heartbeat worker");
+      log.info("stopped");
+    } catch (error) {
+      log.error("stop_failed", {}, error);
       process.exitCode = 1;
     }
+    await log.flush();
   }
 
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
+  log.info("started");
 }
 
+reportCrashes(log);
 try {
   await main();
-} catch {
-  // Redis errors can carry authentication command arguments.
-  console.error("Could not start the heartbeat worker");
+} catch (error) {
+  log.error("start_failed", {}, error);
+  await log.flush();
   process.exitCode = 1;
 }

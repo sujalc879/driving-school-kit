@@ -2,6 +2,8 @@ import { receiptJobSchema, type WaSendJob } from "@ds/shared/contract";
 import { now } from "@ds/shared/time";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
+import { log } from "../log.js";
+import { queueWarning, runJob } from "../run-job.js";
 import { renderReceipt } from "./jobs.js";
 import { sweepReceipts } from "./sweep.js";
 
@@ -35,7 +37,8 @@ type Scan = (at: Date) => Promise<void>;
 export async function scanOutbox(...scans: Scan[]) {
   const at = now();
   const results = await Promise.allSettled(scans.map((scan) => scan(at)));
-  if (results.some((result) => result.status === "rejected")) throw Error("Outbox scan failed");
+  const errors = results.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+  if (errors.length) throw new AggregateError(errors, "Outbox scan failed");
 }
 
 export async function startReceipts(others: Scan[], send: (job: WaSendJob) => Promise<void>) {
@@ -49,7 +52,7 @@ export async function startReceipts(others: Scan[], send: (job: WaSendJob) => Pr
         started || attempt <= 3 ? Math.min(attempt * 250, 5000) : null,
     },
   });
-  const warn = () => console.error("Receipt queue unavailable");
+  const warn = queueWarning("receipts");
   queue.on("error", warn);
   try {
     await registerSweep(queue);
@@ -61,32 +64,25 @@ export async function startReceipts(others: Scan[], send: (job: WaSendJob) => Pr
   const scan = () => scanOutbox((at) => sweepReceipts(queue, at), ...others);
   const worker = new Worker<unknown>(
     "receipts",
-    async (job) => {
-      try {
+    (job) =>
+      runJob("receipts", job, async (last) => {
         if (job.name === "outbox.sweep") {
           z.strictObject({}).parse(job.data);
           return await scan();
         }
         const data = receiptJobSchema.parse(job.data);
         if (job.name !== "receipt.render" || job.id !== data.receiptFileId) throw Error();
-        const message = await renderReceipt(
-          data,
-          undefined,
-          job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
-        );
+        const message = await renderReceipt(data, undefined, last);
         // The receipt is ready either way. The sweeper adds a send that Redis refuses.
         if (message) await send(message).catch(warn);
-      } catch {
-        throw Error("Receipt job failed");
-      }
-    },
+      }),
     { connection },
   );
   worker.on("error", warn);
   let checking: Promise<void> | undefined;
   function check(work: () => Promise<void>) {
     checking ??= work()
-      .catch(warn)
+      .catch((error) => log.warn("scan_failed", { queue: "receipts" }, error))
       .finally(() => {
         checking = undefined;
       });

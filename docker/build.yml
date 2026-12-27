@@ -1,0 +1,25 @@
+# Build the three images of one version at the same time:
+#   REGISTRY=… APP_RELEASE=… API_HOST=… docker compose -f docker/build.yml build
+# deploy/release.sh does it on GitHub, and scripts/rehearsal.sh on your own computer.
+name: driving-school-build
+x-build: &build { context: .., dockerfile: docker/Dockerfile }
+
+services:
+  api:
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    build: { <<: *build, target: api }
+  worker:
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
+    build: { <<: *build, target: worker }
+  web:
+    image: ${REGISTRY:?}/web:${APP_RELEASE:?}
+    build:
+      <<: *build
+      target: web
+      # Everybody can read these values in the web app.
+      args:
+        EXPO_PUBLIC_API_URL: https://${API_HOST:?}
+        EXPO_PUBLIC_SENTRY_DSN: ${EXPO_PUBLIC_SENTRY_DSN:-}
+        EXPO_PUBLIC_SUPPORT_CONTACT: ${EXPO_PUBLIC_SUPPORT_CONTACT:-}
+        EXPO_PUBLIC_APP_ENV: ${APP_ENV:-}
+        EXPO_PUBLIC_APP_RELEASE: ${APP_RELEASE:?}

@@ -9,14 +9,15 @@ import {
 import type { Logo } from "@ds/shared/contract";
 import type { FastifyRequest } from "fastify";
 import { AppError } from "../../../plugins/errors.js";
+import { aboutRequest } from "../../../plugins/request-log.js";
 import { actor, invalid, missing } from "../common.js";
 import { logoInUse, logoKey, replaceLogo } from "./service.js";
 
 function storage(schoolId: string) {
   try {
     return logoStore(schoolId);
-  } catch {
-    throw new AppError(503, "SERVICE_UNAVAILABLE", "Logo storage unavailable");
+  } catch (cause) {
+    throw new AppError(503, "SERVICE_UNAVAILABLE", "Logo storage unavailable", { cause });
   }
 }
 export async function readLogo(req: FastifyRequest): Promise<Logo> {
@@ -24,7 +25,10 @@ export async function readLogo(req: FastifyRequest): Promise<Logo> {
   if (!key) missing();
   const data = await storage(actor(req.session).schoolId)
     .get(key)
-    .catch(() => missing());
+    .catch((error) => {
+      req.server.monitor.warn("logo_unreadable", aboutRequest(req), error);
+      return missing();
+    });
   const mimeType = key.endsWith(".png") ? "image/png" : "image/jpeg";
   if (!validatedLogo(data, mimeType)) missing();
   return { mimeType, base64: Buffer.from(data).toString("base64") };
@@ -32,7 +36,8 @@ export async function readLogo(req: FastifyRequest): Promise<Logo> {
 // A failed PUT may have committed before its connection dropped. Issuing a
 // receipt also retains the then-current logo. Synchronize with both writers
 // even if the plan expired. A replacement always generates a fresh key.
-async function discardUnreferenced(store: LogoStore, schoolId: string, key: string) {
+async function discardUnreferenced(req: FastifyRequest, store: LogoStore, key: string) {
+  const { schoolId } = actor(req.session);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const referenced = await withSchool(schoolId, async (tx) => {
@@ -41,9 +46,8 @@ async function discardUnreferenced(store: LogoStore, schoolId: string, key: stri
       });
       if (!referenced) await store.remove(key);
       return;
-    } catch {
-      if (attempt === 1)
-        process.emitWarning("Could not verify staged logo cleanup. Reconcile private storage.");
+    } catch (error) {
+      if (attempt === 1) req.server.monitor.warn("logo_left_behind", aboutRequest(req), error);
     }
   }
 }
@@ -62,16 +66,17 @@ export async function saveLogo(req: FastifyRequest, input?: Logo) {
       await store.put(key, bytes);
     } catch (error) {
       // A lost acknowledgement can leave a completed upload without a database reference.
-      if (!logoKeyConflict(error)) await discardUnreferenced(store, who.schoolId, key);
-      throw new AppError(503, "SERVICE_UNAVAILABLE", "Logo upload failed. Try again.");
+      if (!logoKeyConflict(error)) await discardUnreferenced(req, store, key);
+      const message = "Logo upload failed. Try again.";
+      throw new AppError(503, "SERVICE_UNAVAILABLE", message, { cause: error });
     }
   }
   let old: string | null;
   try {
     old = await req.withSchool((tx) => replaceLogo(tx, key, who));
   } catch (error) {
-    if (key) await discardUnreferenced(store, who.schoolId, key);
+    if (key) await discardUnreferenced(req, store, key);
     throw error;
   }
-  if (old?.startsWith(prefix)) await discardUnreferenced(store, who.schoolId, old);
+  if (old?.startsWith(prefix)) await discardUnreferenced(req, store, old);
 }

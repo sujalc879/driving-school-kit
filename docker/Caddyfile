@@ -1,0 +1,72 @@
+# The only way in from outside. Caddy gets and renews the HTTPS certificates by itself.
+# docker-compose.prod.yml sets the names in {$...}.
+{
+	# Nobody may change the server while it runs.
+	admin off
+	# Empty on a real server. The rehearsal makes its own certificates with "local_certs".
+	{$CADDY_OPTION}
+	skip_install_trust
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+	}
+	# Caddy logs the address of a failed request, and an address can hold what somebody typed
+	# into the search. The log of the API has everything that we need.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+{$API_HOST} {
+	request_body {
+		max_size 4MB
+	}
+	reverse_proxy api:4000 {
+		# Hold requests for a moment while a new version starts.
+		lb_try_duration 20s
+		lb_try_interval 250ms
+		transport http {
+			dial_timeout 2s
+			# The API closes an idle connection after 72 seconds. Stop using it before that.
+			keepalive 60s
+		}
+	}
+	header -Server
+}
+
+{$APP_HOST} {
+	root * /srv
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		# Scripts come from here and, on the page that connects WhatsApp, from Meta.
+		Content-Security-Policy "default-src 'none'; script-src 'self' https://connect.facebook.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://{$API_HOST} https://www.facebook.com {$SENTRY_ORIGIN}; frame-src https://www.facebook.com https://web.facebook.com; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	}
+	# These names change with their content, so a browser may keep them for good. A missing one
+	# is an old page after an update and must not get the start page instead.
+	@files path /_expo/static/* /assets/*
+	handle @files {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	# Everything else is a screen of the app.
+	handle {
+		header Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

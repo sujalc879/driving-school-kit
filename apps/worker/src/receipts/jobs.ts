@@ -206,9 +206,9 @@ export async function renderReceipt(
       });
     });
     if (message) return { schoolId, messageId: message.id };
-  } catch {
+  } catch (cause) {
     if (finalAttempt) await failReceipt(job, claim, deps.now());
     else await withSchool(schoolId, (tx) => tx.receiptFile.updateMany({ where, data: released }));
-    throw new Error("Receipt rendering failed");
+    throw new Error("Receipt rendering failed", { cause });
   }
 }

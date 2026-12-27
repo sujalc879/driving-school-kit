@@ -1,0 +1,40 @@
+# Stand-ins for AWS, only for scripts/rehearsal.sh: a PostgreSQL that behaves like RDS and a
+# folder instead of S3. Everything else is docker-compose.prod.yml, unchanged.
+
+# The home-made authority takes the place of Amazon's.
+x-authority: &authority ./.data/rehearsal/certificates/authority.pem:/etc/ssl/rds-ca.pem:ro
+
+services:
+  api: { volumes: ["files:/files", *authority] }
+  worker: { volumes: ["files:/files", *authority] }
+  setup:
+    volumes: [*authority]
+    depends_on:
+      postgres: { condition: service_healthy }
+  migrate: { volumes: [*authority] }
+  check: { volumes: ["files:/files", *authority] }
+  keys: { volumes: [*authority] }
+  admin: { volumes: [*authority] }
+
+  postgres:
+    image: postgres:17-alpine
+    entrypoint: [sh, /rehearsal/postgres.sh]
+    environment:
+      POSTGRES_PASSWORD: ${ROOT_PASSWORD:?}
+      MASTER_PASSWORD: ${MASTER_PASSWORD:?}
+    volumes:
+      - ./docker/rehearsal:/rehearsal:ro
+      - ./.data/rehearsal/certificates:/certificates:ro
+      - data:/var/lib/postgresql/data
+      - files:/files
+    networks: [inside]
+    healthcheck:
+      # The first start prepares the server with a second, hidden one. Wait for the real one.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  files:
+  data:

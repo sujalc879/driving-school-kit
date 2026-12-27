@@ -178,12 +178,12 @@ export async function exportReport(
       });
       if (!finished.count) await recheckCleanup(tx, id);
     });
-  } catch {
+  } catch (cause) {
     if (finalAttempt) await failReport(job, claim, deps.now());
     await withSchool(schoolId, async (tx) => {
       if (!finalAttempt) await tx.reportExport.updateMany({ where, data: release });
       await recheckCleanup(tx, id);
     });
-    throw Error("Report export failed");
+    throw Error("Report export failed", { cause });
   }
 }

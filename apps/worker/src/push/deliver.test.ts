@@ -4,6 +4,7 @@ import { makePhone, resetTestDb } from "@ds/db/test";
 import { FakePush, PushError, type PushMessage } from "@ds/integrations/push";
 import { now, setTestNow } from "@ds/shared/time";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import { log } from "../log.js";
 import { plainSchool } from "../whatsapp/fixtures.js";
 import { deliverPush, PushRefused } from "./deliver.js";
 import { addEvent, readEvent } from "./fixtures.js";
@@ -228,7 +229,7 @@ it("keeps a phone that registered again after the push", async () => {
 });
 
 it("fails an event only when every phone was refused", async () => {
-  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  const errors = vi.spyOn(log, "error");
   const one = await setup("phone-a");
   const two = await setup("phone-b", "phone-c");
   const driver = new FakePush();
@@ -243,10 +244,12 @@ it("fails an event only when every phone was refused", async () => {
   });
   expect(await two.read()).toMatchObject({ status: "recorded", tickets: null });
   expect(await one.phones()).toEqual(["phone-a"]);
-  expect(errors.mock.calls).toEqual([
-    ["Push receipt: MismatchSenderId"],
-    ["Push receipt: MismatchSenderId"],
-  ]);
+  const refused = ({ schoolId, eventId: recordId }: typeof one) => [
+    "push_refused",
+    { schoolId, recordId, code: "MismatchSenderId" },
+  ];
+  expect(errors.mock.calls).toHaveLength(2);
+  expect(errors.mock.calls).toEqual(expect.arrayContaining([refused(one), refused(two)]));
 });
 
 it("waits a day for a missing receipt, and one school's trouble doesn't stop another", async () => {
@@ -341,7 +344,7 @@ it("leaves live retries and another school's failed job untouched", async () => 
     });
   await recover({ schoolId, eventId }, false);
   expect((await read()).status).toBe("pending");
-  const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warning = vi.spyOn(log, "warn");
   await recover({ schoolId: randomUUID(), eventId }, true);
   expect((await read()).status).toBe("pending");
   expect(add).not.toHaveBeenCalled();

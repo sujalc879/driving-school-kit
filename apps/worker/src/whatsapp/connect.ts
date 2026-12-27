@@ -322,6 +322,6 @@ export async function connectSchool(
         }),
       );
     }
-    throw new Error("WhatsApp sign-up failed");
+    throw new Error("WhatsApp sign-up failed", { cause: error });
   }
 }

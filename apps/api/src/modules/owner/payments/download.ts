@@ -42,7 +42,8 @@ export async function downloadReceipt(req: FastifyRequest, id: string): Promise<
       return { kind: "s3", filename, url: await store.signGet(key, 3600, versionId), expiresAt };
     }
     return { kind: "local", filename, base64: Buffer.from(bytes).toString("base64") };
-  } catch {
-    throw new AppError(503, "SERVICE_UNAVAILABLE", "Receipt is unavailable. Try again later.");
+  } catch (cause) {
+    const message = "Receipt is unavailable. Try again later.";
+    throw new AppError(503, "SERVICE_UNAVAILABLE", message, { cause });
   }
 }
