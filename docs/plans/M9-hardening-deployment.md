@@ -26,7 +26,8 @@ WhatsApp and push stay simulated everywhere, also on the test server.
 - [x] (2026-12-27 05:50 IST) Step 5. Added `docker/Dockerfile`, `docker/Caddyfile`, `docker-compose.prod.yml`, `docker/rehearsal/`, `scripts/{bundle.mjs,rehearsal.sh}` and the commands `setup`, `migrate`, `admin` and `check`. `pnpm rehearsal up` starts the whole product from finished images: setup by a user without superuser rights, nine migrations over an encrypted connection, five healthy containers and five passed self-checks. It needs about 330 MB of memory plus the PDF browser, so a server with 2 GB is enough. 90 of 90 requests were answered while the API was replaced; the slowest took one second. All 519 tests pass.
 - [x] (2026-12-27 05:59 IST) Step 6. Added `e2e/` with `@playwright/test` 1.66.1 and a second CI job, `production`. `pnpm e2e` plays a school's first day in 23 seconds on the production images: 1 passed, also on a fresh setup and with a start on a Sunday, when the school is closed. A student's name written into a log on purpose makes it fail. It has not run on GitHub yet. That happens with the pull request.
 - [x] (2026-12-27 06:43 IST) Step 7. Added `deploy/aws.yaml`, `deploy/server/{driving-school.sh,compose.aws.yml}`, `deploy/release.sh`, `docker/build.yml`, `.github/workflows/deploy.yml` and the command `keys`. `pnpm rehearsal up` now runs the real server script, so CI tests a deployment on every pull request, and `pnpm rehearsal broken` shows that a version that can't start leaves the old one running. The template passes `cfn-lint`, and a simulated AWS (`moto`) created the environment from it. Its server preparation and its deployment command ran on a real Amazon Linux 2023 with Docker 25: all five steps, log lines in the simulated CloudWatch, and no password among them. Our S3 driver works with exactly the rights in the template, and deleting a receipt is refused. 9 of 9 deliberate faults fail a test. All 526 tests pass. The real AWS and the real GitHub button are still untested.
-- [ ] Step 8. Runbook, documents, review and pull request.
+- [x] (2026-12-27 07:03 IST) Step 8. Wrote `docs/RUNBOOK.md`, ADR-032 and ADR-033, and updated the architecture, the build guide, the research notes, the `AGENTS.md` files, the README and `.env.example`. The runbook's AWS commands ran against a simulated AWS in an Amazon Linux without a way out, and its server commands ran on the rehearsal. A test keeps the runbook and the tools in step. The final review of all server code found two mistakes, see Surprises.
+- [ ] The pull request into `main`. The product owner reviews and merges it.
 - [ ] Product owner only: domain and DNS, AWS setup, first deployment, backup restore, Sentry test errors.
 
 ## Surprises & Discoveries
@@ -54,6 +55,9 @@ Each of these was seen in this session, not assumed.
 - **A restored PostgreSQL has no managed password.** AWS offers that switch in its restore command for Oracle only. CloudFormation turns it on in a second step, which AWS's own published source code shows. So a restore goes through the template: one changed value, and server, database and passwords fit together again. The same code shows a trap: if the template ever changes the database's user name, RDS creates a new, empty database.
 - **Spare memory stopped a new server.** Where the disk can't hold it, the preparation failed completely. The server works without it, so this is now only a note in its log.
 - **The simulated AWS knows only part of the template.** Budget, alarms, metric filters, email, the GitHub sign-in, the bucket rule, the update schedule, the address link and the secret were checked against AWS's schemas only.
+- **The first runbook would have failed at the Sentry test.** The app ignores plain errors and everything that doesn't come from its own files, and a line typed into the browser's console is both. The app now has an event for this test. The three test errors were then sent through the finished images to a stand-in for Sentry.
+- **CI would have failed on the worker's tests.** Turborepo passes on only the variables that `turbo.json` names, and one was missing. Local runs read it from `.env`. A run in a fresh copy with CI's own settings now covers this.
+- **A deployment is noticed for half a second.** Ten visitors a second kept coming during one. 5 of 216 were refused while the web server was replaced. The API side is bridged. A small server will take a little longer.
 - **For about two minutes, Docker's log driver talked to the real AWS.** In the simulation it ignored the stand-in address and sent test log lines to CloudWatch in Mumbai with made-up credentials. AWS refused every request, so nothing was created or changed, and the lines held no personal data. The simulation then closed that way twice, by name and by a filter.
 - **The web app didn't tell a screen reader what is ticked.** The end-to-end test found it: the web library ignores `accessibilityState`. Five controls now also name their state in the way that both the web and the phone understand: lessons, choices, and three parts of the fee period picker.
 - **The S3 driver works against a real S3 server.** Ten cases passed against a local one (moto): versions, no overwriting, a signed link to the exact file, deletion for good. It can't check permissions. `check` does that on the first deployment.
@@ -98,7 +102,27 @@ Each of these was seen in this session, not assumed.
 
 ## Outcomes & Retrospective
 
-To be filled in.
+**Achieved.** Every part of the M9 scope exists and was run in this session, except on the real AWS, the real GitHub button and the real Sentry.
+
+- A failed request or job now leaves a line with its reason, and nothing private. The API, the worker and the app can report to Sentry. That is off until an address is set.
+- One school can't reach another on any of the 114 addresses. A new address without a sample fails the build.
+- `pnpm rehearsal up` starts the finished images with the real server script. `pnpm e2e` plays a school's first day on them and shows that a version that can't start leaves the old one running. CI does both on every pull request.
+- One template, one button and one runbook lead to a test server.
+
+**Checks.** `pnpm verify` passes with 528 tests: 42 shared, 36 integrations, 82 app, 89 DB, 137 API and 142 worker. It also passes in a fresh copy with only the variables that CI sets. `pnpm e2e`: 2 passed. 55 of 55 deliberate faults in the code and 6 of 6 typing mistakes in the runbook fail a test. Two faults first went unnoticed and led to stronger tests.
+
+**Left for the product owner** (runbook, chapters 1 to 5): the domain with two DNS records, the AWS setup, the GitHub environment, the first deployment, a look at the test address on the web and a phone, the restore exercise, and one Sentry test error from each program.
+
+**Left for later.**
+
+- The real Meta test (branch `m7-meta-test`), the Android check and the real push of M8, and everything in M10. WhatsApp and push stay simulated on the server.
+- A tool that carries stored data over to a new `DATA_ENCRYPTION_KEY`, before the first real school connects WhatsApp.
+- A production environment from the same template. The workflow knows only `staging` today.
+- The lawyer should confirm 400 days for the log and the breach chapter.
+- Native builds with `@sentry/react-native` were not made here. They belong to M10.
+- `pnpm audit --prod` still names six weaknesses in code that the server doesn't run for a user. No compatible fixed version exists today.
+
+**Lessons.** Running the production script itself in the rehearsal found more than any description of it could. Reading my own instructions once more, word by word, found the mistake that no test could see. And a stand-in for a cloud must be cut off from the real one before it starts, not after.
 
 ## Context and Orientation
 
@@ -141,11 +165,11 @@ Each step leaves the repository working, adds its tests, ends with `pnpm verify`
 
 **Step 4. Error reports from the app.** Add `apps/app/src/monitoring/` with `@sentry/react-native` in the version that belongs to Expo SDK 58, after reading Expo's page for it. It loads only if `EXPO_PUBLIC_SENTRY_DSN` was set at build time. It catches unexpected errors of a screen and of the page, and sends the summary from Step 1 with the screen's pattern (`/students/[id]`), never the address. Automatic collectors, screenshots and the native crash handler stay off. A failed screen shows "Something went wrong" and **Try again**. The web build gets source maps, which make its reports readable. They reveal nothing that the public repository doesn't. Native builds are checked on the Mac in M10.
 
-**Step 5. Production images and a rehearsal.** The `build` scripts of the API and the worker bundle our code with esbuild. `docker/Dockerfile` builds three images: `api` on `node:26.14.0-bookworm-slim`, `worker` on Playwright's image with our Node version, and `web`, which is Caddy with the exported web app. Containers run without root rights and with a read-only disk. `docker-compose.prod.yml` starts `web`, `api`, `worker` and `redis`, and has one-time commands for `setup`, `migrate` and `admin`. Each container gets only the settings that it needs, so only `migrate` knows the owner's database password. `docker/Caddyfile` handles HTTPS, sends the security headers of the web app, passes `api.` on to the API, holds requests while the API restarts, and logs no addresses. Three small programs come with the API image: `setup` creates the databases' roles without superuser rights and can be repeated, `admin` creates or resets a company admin and shows a one-time password, and `check` proves that the database, row security, Redis, storage and the PDF browser work. `pnpm rehearsal up` starts all of it on one computer. Stand-ins replace AWS: a Postgres that demands encryption and has a master user without superuser rights, and private local files. Measure memory to confirm the server size. Outside the repository, run the S3 driver once against a local S3 server.
+**Step 5. Production images and a rehearsal.** The `build` scripts of the API and the worker bundle our code with esbuild. `docker/Dockerfile` builds three images: `api` on `node:26.14.0-bookworm-slim`, `worker` on Playwright's image with our Node version, and `web`, which is Caddy with the exported web app. Containers run without root rights and with a read-only disk. `docker-compose.prod.yml` starts `web`, `api`, `worker` and `redis`, and has one-time commands for `setup`, `migrate`, `check`, `keys` and `admin`. Each container gets only the settings that it needs, so only `setup` and `migrate` know the owner's database password. `docker/Caddyfile` handles HTTPS, sends the security headers of the web app, passes `api.` on to the API, holds requests while the API restarts, and logs no addresses. Small programs come with the images: `setup` creates the database's roles without superuser rights and can be repeated, `admin` creates or resets a company admin and shows a one-time password, `check` proves that the database, row security, Redis, storage and the PDF browser work, and `keys` proves that the encryption key opens what is stored. `pnpm rehearsal up` starts all of it on one computer. Stand-ins replace AWS: a Postgres that demands encryption and has a master user without superuser rights, and private local files. Measure memory to confirm the server size. Outside the repository, run the S3 driver once against a local S3 server.
 
 **Step 6. The end-to-end test.** Add `e2e/` with `@playwright/test`. The test starts from an empty rehearsal and uses only the browser: the new admin pairs an authenticator and creates a school, the owner replaces the temporary password, adds a course and a trainer and admits a student, the trainer ticks a lesson, undoes it and ticks again, and the owner records a payment, sees the new balance and downloads the PDF. It fails on any console error, any blocked resource and any private data in the logs of all containers. It must work at any time of day. `ci.yml` gets a second job that builds the images and runs this test.
 
-**Step 7. AWS and the deploy workflow.** `deploy/aws.yaml` creates one environment (see the table below). `deploy/server/deploy.sh` runs on the server: read settings and secrets, prepare the database the first time, download the images, migrate, start, check, and go back to the previous version if the check fails. It travels inside the API image, so each version brings its own. `.github/workflows/deploy.yml` starts only by hand (`workflow_dispatch`). It refuses any branch but `main` and any commit without a green CI. It signs in to AWS with GitHub's short-lived token, builds and uploads the images, and asks AWS Systems Manager (SSM) to run exactly one prepared command on the server with a version number. The role that GitHub receives can do nothing else. A rollback is the same button with an older version. Account numbers are masked, because the log is public. A test keeps these promises: no other trigger, no stored key, no foreign action without a fixed version. Check the template with `cfn-lint`, create it in a simulated AWS (`moto`), check the workflow with `actionlint`, and run the server script against a stand-in for AWS, including a broken version that must be rolled back. Nothing talks to a real AWS account.
+**Step 7. AWS and the deploy workflow.** `deploy/aws.yaml` creates one environment (see the table below). `deploy/server/driving-school.sh` runs on the server: read settings and secrets, download the images, prepare and migrate the database, check, start, and go back to the previous version if the new one doesn't start. It travels inside the API image, so each version brings its own. `.github/workflows/deploy.yml` starts only by hand (`workflow_dispatch`). It refuses any branch but `main` and any commit without a green CI. It signs in to AWS with GitHub's short-lived token, builds and uploads the images, and asks AWS Systems Manager (SSM) to run exactly one prepared command on the server with a version number. The role that GitHub receives can do nothing else. A rollback is the same button with an older version. Account numbers are masked, because the log is public. A test keeps these promises: no other trigger, no stored key, no foreign action without a fixed version. Check the template with `cfn-lint`, create it in a simulated AWS (`moto`), check the workflow with `actionlint`, and run the server script against a stand-in for AWS, including a broken version that must be rolled back. Nothing talks to a real AWS account.
 
 **Step 8. Runbook, documents, review and pull request.** Write `docs/RUNBOOK.md` for a beginner: what you need, setting up staging, first deployment, first admin, Sentry, deploy, rollback, restore a backup (exercise and real case), rotate each secret, a lost admin phone, a data breach (who to tell, what to save, how to stop it), pause staging to save money, and remove everything. Every command runs in AWS CloudShell, a terminal in the browser, so no AWS key ever reaches a computer. Each step ends with a check and the expected answer. Update `docs/ARCHITECTURE.md`, `docs/DECISIONS.md` (ADR-032 for logs and error reports, ADR-033 for hosting and deployment), the M9 part of `docs/BUILD_GUIDE.md`, the `AGENTS.md` files, `README.md` and `.env.example`. Review the whole change against every Code Review Rule. Open a pull request into `main` and don't merge it.
 
@@ -192,7 +216,7 @@ pnpm --filter @ds/shared test src/repository-rules.test.ts && pnpm audit --prod
 (cd apps/app && npx expo install @sentry/react-native) && pnpm --filter @ds/app test
 # Steps 5 and 6
 pnpm rehearsal up           # builds, sets up, migrates, starts and checks
-pnpm e2e                    # expect 1 passed
+pnpm e2e                    # expect 2 passed
 pnpm rehearsal down         # removes the containers and their data
 # After every step
 pnpm verify && git diff --check
@@ -219,8 +243,8 @@ Before the change, a 500 from the API writes no log line, `node apps/api/dist/in
 | `reports a broken screen once` (app) | Page error, screen error, an expected API error that is not reported, no DSN, and a screen pattern instead of an address. |
 | `sets up a database without superuser rights` | Real Postgres, twice in a row, new passwords, and `app_user` sees no rows without a school. |
 | `creates or resets a company admin` | One-time password, forced change, new authenticator, old sessions ended, nothing private in the log. |
-| `deploys only by hand from main` | Triggers, permissions, fixed action versions and no AWS key in the workflow. |
-| `a school's first day` (e2e) | Step 6 on the production images. |
+| `deploys only by hand from main` and four more in `packages/shared/src/deploy.test.ts` | Triggers, permissions, fixed action versions, no AWS key, no untested commit, no host name in the public log, and a runbook that names only what exists. |
+| `a school's first day` and `a version that can't start leaves the old one running` (e2e) | Step 6 on the production images, started by the real server script. |
 
 **Checks by hand in this session:** `pnpm rehearsal up` from a clean checkout. Restart the API during steady requests and see none fail. Deploy a version that can't start and see the old one stay. Search every container's log for the names, numbers and tokens of the end-to-end test.
 
@@ -229,10 +253,10 @@ Before the change, a 500 from the API writes no log line, `node apps/api/dist/in
 ## Idempotence and Recovery
 
 - M9 adds no migration. Code can be rolled back without touching the database.
-- `setup`, `migrate`, `deploy.sh` and `rehearsal up` can be repeated. `setup` never replaces a password unless asked to.
+- `setup`, `migrate`, `driving-school.sh deploy` and `rehearsal up` can be repeated. `setup` sets the passwords that Secrets Manager holds, so a restored database fits again.
 - `rehearsal down` removes only containers, volumes and files that carry its own name. It never touches the development database on port 54329.
-- A deployment that fails its check starts the previous version again. A migration is not undone, so migrations must also work with the version before them. The runbook says so.
-- Deleting the AWS stack keeps a last database snapshot and refuses to delete a bucket with files. The runbook removes both on purpose.
+- A deployment that fails a check replaces nothing. A version that doesn't start is replaced by the previous one. A migration is not undone, so migrations must also work with the version before them. The runbook says so.
+- Deleting the AWS stack keeps files, secrets, logs and a last database snapshot. The runbook removes them on purpose.
 - If a step here is half done, `git status` shows it. Return to the last pushed commit and repeat the step.
 
 ## Artifacts and Notes
@@ -298,3 +322,7 @@ GRANT app_owner TO master WITH SET TRUE …    database, default rights and btre
 **GitHub environment `staging`:** one masked secret, `AWS_ROLE_ARN`, and the rule that only `main` may use it. It holds no AWS key. Everything else comes from AWS (`/driving-school/staging` in Parameter Store).
 
 **Dependencies.** On the approved list: `@sentry/node`, `@sentry/react-native`, `@fastify/helmet` and, for tests, `@playwright/test`. The list names `@sentry/node` for the API only. The worker uses the same code through `@ds/integrations`, so the list gets that line. Development tool: `esbuild`, which is already in the lockfile through Vitest and tsx. No other package is needed.
+
+---
+
+**2026-12-27, after the build.** The plan kept its direction. These details changed: the server script is called `deploy/server/driving-school.sh` and also runs in the rehearsal, so there is one path instead of two. `migrate` and `check` live in the worker image, because it has OpenSSL and the PDF browser. All checks run before anything is replaced. A version is the number of the deployment and the commit. GitHub needs one secret instead of three values.

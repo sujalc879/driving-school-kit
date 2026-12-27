@@ -175,7 +175,7 @@ sudo driving-school admin you@example.com
 
 It prints a password that works once. Sign in with it, scan or type the setup key into your authenticator app, and choose your own password.
 
-**Check:** you see **Schools**. Create a school with an owner, sign in as the owner on your computer and on your phone, and add a test student with an invented number.
+**Check:** you see **Schools**. Create a school with an owner, sign in as the owner on your computer and in the browser of your phone, and add a test student with an invented number.
 
 ### 3.4 Turn on error reports
 
@@ -201,7 +201,7 @@ It prints a password that works once. Sign in with it, scan or type the setup ke
    dispatchEvent(new Event("test-report"));
    ```
 
-**Check:** within a minute, Sentry shows two reports in `driving-school-server` (one from *api*, one from *worker*) and one in `driving-school-app`. None of them contains a name, a phone number or your internet address. In Sentry, add an alert that sends you an email for new issues.
+**Check:** within a minute, Sentry shows two reports in `driving-school-server` (one from *api*, one from *worker*) and one in `driving-school-app`. None of them contains a name, a phone number or your internet address. You also get a mail about `ErrorAlarm`, because our own log now has these errors too. In Sentry, add an alert that sends you an email for new issues.
 
 ---
 
@@ -235,7 +235,8 @@ Name only what changes. Then press **Deploy**, or type `sudo driving-school rest
 
 ```sh
 aws cloudformation deploy --stack-name driving-school-staging --template-file aws.yaml \
-  --capabilities CAPABILITY_IAM --parameter-overrides MonthlyBudget=80
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides MonthlyBudget=80
 ```
 
 | Name | Meaning | Careful |
@@ -248,6 +249,8 @@ aws cloudformation deploy --stack-name driving-school-staging --template-file aw
 | `DatabaseType` | for example `db.t4g.small` | the database restarts, about 10 minutes |
 | `DatabaseSize` | gigabytes | can only grow |
 | `ServerImage` | another value builds a new server | press **Deploy** afterwards |
+
+If a change in `main` touches `deploy/aws.yaml`, get the new file as in step 2.1 and run the command without its last option. All your values stay.
 
 ### An admin lost a phone or a password
 
