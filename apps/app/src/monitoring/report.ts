@@ -3,7 +3,7 @@ import { Platform } from "react-native";
 import { ApiError, lostConnection } from "../api/client";
 import { sendReport } from "./sentry";
 
-type Problem = "screen_failed" | "page_error" | "action_failed" | "query_failed";
+type Problem = "screen_failed" | "page_error" | "action_failed" | "query_failed" | "test_report";
 
 let screen = "/";
 /** Remember the pattern of the open screen, such as /(owner)/students/[id]. */

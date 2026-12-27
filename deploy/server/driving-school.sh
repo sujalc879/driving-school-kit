@@ -189,7 +189,7 @@ case $command in
   restart) deploy ;;
   stop)
     load
-    compose stop
+    compose stop web api worker redis
     ;;
   renew) renew "$@" ;;
   back)

@@ -20,6 +20,9 @@ export function startMonitoring() {
     window.addEventListener("unhandledrejection", ({ reason }) =>
       reportError("page_error", reason),
     );
+    // To see one harmless error arrive, type this into the console of the browser:
+    // dispatchEvent(new Event("test-report"))
+    window.addEventListener("test-report", () => reportError("test_report", new TypeError("Test")));
     return;
   }
   const { ErrorUtils: native } = globalThis as { ErrorUtils?: ErrorUtils };

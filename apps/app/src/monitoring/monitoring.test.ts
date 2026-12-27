@@ -188,6 +188,21 @@ it("reports mistakes of the app and nothing that belongs to a normal day", async
   expect(sent()).toHaveLength(20);
 });
 
+it("sends a test error when somebody asks for it", async () => {
+  const { startMonitoring } = await import("./index");
+  startMonitoring();
+  // A browser names our own script here. Node names a file on this computer.
+  const before = Error.prepareStackTrace;
+  Error.prepareStackTrace = () => `TypeError: Test\n    at start (${entry}:1:2)`;
+  try {
+    window.dispatchEvent(new Event("test-report"));
+  } finally {
+    Error.prepareStackTrace = before;
+  }
+  await settle();
+  expect(sent()).toMatchObject([{ tags: { service: "app", event: "test_report" } }]);
+});
+
 it("stays off without an address", async () => {
   vi.stubEnv("EXPO_PUBLIC_SENTRY_DSN", "");
   const { ErrorScreen, startMonitoring } = await import("./index");

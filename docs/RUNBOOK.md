@@ -198,7 +198,7 @@ It prints a password that works once. Sign in with it, scan or type the setup ke
 5. Open the web app on your computer and press **F12**. Choose **Console**, type this line and press Enter. The browser may ask you to type `allow pasting` first.
 
    ```js
-   setTimeout(() => { throw new Error("test") });
+   dispatchEvent(new Event("test-report"));
    ```
 
 **Check:** within a minute, Sentry shows two reports in `driving-school-server` (one from *api*, one from *worker*) and one in `driving-school-app`. None of them contains a name, a phone number or your internet address. In Sentry, add an alert that sends you an email for new issues.
