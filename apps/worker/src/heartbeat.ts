@@ -1,9 +1,14 @@
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setting } from "@ds/shared/settings";
 import { Queue, Worker } from "bullmq";
 import { z } from "zod";
 import { queueWarning, runJob } from "./run-job.js";
 
 const heartbeat = "heartbeat";
+/** Docker looks at the age of this file to see whether the worker still works. */
+export const signOfLife = join(tmpdir(), "driving-school-worker");
 const payloadSchema = z.strictObject({});
 
 export async function registerHeartbeat(queue: Queue, every = 30_000) {
@@ -44,6 +49,7 @@ export async function startHeartbeat(queueName = heartbeat, every = 30_000) {
         runJob("heartbeat", job, async () => {
           if (job.name !== heartbeat) throw new Error("Unexpected heartbeat job name");
           payloadSchema.parse(job.data);
+          await writeFile(signOfLife, "");
         }),
       { connection },
     );

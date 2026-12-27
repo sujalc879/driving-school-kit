@@ -1,0 +1,49 @@
+# Stand-ins for AWS, only for scripts/rehearsal.sh: a PostgreSQL that behaves like RDS and a
+# folder instead of S3. Everything else is docker-compose.prod.yml, unchanged.
+x-build: &build { context: ., dockerfile: docker/Dockerfile }
+# The home-made authority takes the place of Amazon's.
+x-authority: &authority ./.data/rehearsal/certificates/authority.pem:/etc/ssl/rds-ca.pem:ro
+
+services:
+  web:
+    build:
+      <<: *build
+      target: web
+      args:
+        EXPO_PUBLIC_API_URL: https://${API_HOST}
+        EXPO_PUBLIC_SENTRY_DSN: ${SENTRY_DSN:-}
+        EXPO_PUBLIC_APP_ENV: ${APP_ENV}
+        EXPO_PUBLIC_APP_RELEASE: ${APP_RELEASE}
+  api:
+    build: { <<: *build, target: api }
+    volumes: ["files:/files", *authority]
+  worker:
+    build: { <<: *build, target: worker }
+    volumes: ["files:/files", *authority]
+  setup: { volumes: [*authority] }
+  migrate: { volumes: [*authority] }
+  admin: { volumes: [*authority] }
+  check: { volumes: ["files:/files", *authority] }
+
+  postgres:
+    image: postgres:17-alpine
+    entrypoint: [sh, /rehearsal/postgres.sh]
+    environment:
+      POSTGRES_PASSWORD: ${ROOT_PASSWORD:?}
+      MASTER_PASSWORD: ${MASTER_PASSWORD:?}
+    volumes:
+      - ./docker/rehearsal:/rehearsal:ro
+      - ./.data/rehearsal/certificates:/certificates:ro
+      - data:/var/lib/postgresql/data
+      - files:/files
+    networks: [inside]
+    healthcheck:
+      # The first start prepares the server with a second, hidden one. Wait for the real one.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
+
+volumes:
+  files:
+  data:

@@ -1,0 +1,20 @@
+# Only what git knows may enter an image. Above all, no .env file and no local data.
+**/.env
+**/.env.*
+!.env.example
+**/node_modules
+**/dist
+**/.turbo
+**/.expo
+**/coverage
+.data
+.git
+.github
+docs
+packages/db/src/generated
+**/*.log
+**/*.pem
+**/*.key
+!docker/rds-ca.pem
+test-results
+playwright-report

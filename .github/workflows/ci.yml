@@ -36,6 +36,7 @@ jobs:
       TEST_DATABASE_URL: postgres://app_user:app_user@localhost:5432/driving_school_test
       TEST_DATABASE_ADMIN_URL: postgres://app_admin:app_admin@localhost:5432/driving_school_test
       TEST_DATABASE_MIGRATE_URL: postgres://app_owner:app_owner@localhost:5432/driving_school_test
+      TEST_DATABASE_ROOT_URL: postgres://postgres:postgres@localhost:5432/postgres
       REDIS_URL: redis://localhost:6379
       JWT_ACCESS_SECRET: ci-only-secret-ci-only-secret-ci-only
       REFRESH_TOKEN_PEPPER: ci-only-demo-refresh-pepper-at-least-32-bytes

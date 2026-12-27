@@ -35,8 +35,11 @@ const rules: Record<string, Rule> = {
       code(file) &&
       !test(file) &&
       !/^packages\/db\/|^apps\/api\/src\/modules\/admin\//.test(file) &&
-      // The admin's own sign-in, and the list of schools for the nightly jobs.
+      // The admin's own sign-in, the first admin of a server, the list of schools for the
+      // nightly jobs, and the check that a server is set up right.
       file !== "apps/api/src/modules/auth/session.ts" &&
+      file !== "apps/api/src/cli/admin.ts" &&
+      file !== "apps/worker/src/self-check.ts" &&
       file !== "apps/worker/src/paging.ts"
         ? all(text, /\bwithPlatform\b/g)
         : [],
@@ -72,7 +75,8 @@ const rules: Record<string, Rule> = {
       /^(?:apps\/(?:api|worker)|packages\/[^/]+)\/src\//.test(file) &&
       !test(file) &&
       file !== "packages/integrations/src/monitoring/index.ts" &&
-      // A helper for the developer's own terminal. It refuses to run anywhere else.
+      // Commands talk to the person at the terminal.
+      !file.includes("/src/cli/") &&
       file !== "apps/worker/src/whatsapp/demo.ts"
         ? all(text, /\bconsole\.\w+/g)
         : [],
@@ -141,6 +145,39 @@ it("follows the repository rules", () => {
       for (const found of rule.check(file, text)) problems.push(`${file}: ${name}: ${found}`);
   }
   expect(problems).toEqual([]);
+});
+
+const read = (file: string) => readFileSync(root + file, "utf8");
+const versions = (file: string, pattern: RegExp) => [
+  ...new Set([...read(file).matchAll(pattern)].map(([, version]) => version)),
+];
+
+it("names the same version and setting everywhere", () => {
+  const { engines, packageManager } = JSON.parse(read("package.json"));
+  const docker = "docker/Dockerfile";
+  // An image must run what the tests ran.
+  expect(versions(docker, /FROM node:([\d.]+)-/g)).toEqual([engines.node]);
+  expect(read(".nvmrc").trim()).toBe(engines.node);
+  expect(versions(docker, /pnpm@([\d.]+)/g)).toEqual([packageManager.replace("pnpm@", "")]);
+  const [playwright] = versions("pnpm-lock.yaml", /^ {2}playwright@([\d.]+):$/gm);
+  expect(versions(docker, /playwright:v([\d.]+)-/g)).toEqual([playwright]);
+  for (const file of [
+    "docker-compose.yml",
+    "docker/rehearsal/compose.yml",
+    ".github/workflows/ci.yml",
+  ])
+    expect(versions(file, /postgres:(\d+)-alpine/g), file).toEqual(["17"]);
+
+  // Production gets no setting that the list of settings doesn't explain.
+  const used = [
+    ...versions("docker-compose.prod.yml", /\$\{([A-Z][A-Z0-9_]+)/g),
+    ...versions("docker/Caddyfile", /\{\$([A-Z][A-Z0-9_]+)\}/g),
+  ];
+  expect(used.length).toBeGreaterThan(25);
+  expect(used.filter((name) => name && !settings.has(name))).toEqual([]);
+  // The owner of the tables can switch row security off. No running program may be the owner.
+  const [programs] = read("docker-compose.prod.yml").split("# ---- One-time commands");
+  expect(programs).not.toMatch(/DATABASE_(?:MIGRATE|MASTER)_URL/);
 });
 
 it("has rules that notice a mistake", () => {
