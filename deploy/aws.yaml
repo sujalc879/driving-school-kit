@@ -28,6 +28,12 @@ Parameters:
     Type: String
     Default: db.t4g.micro
     AllowedValues: [db.t4g.micro, db.t4g.small, db.t4g.medium]
+  DatabaseSize:
+    Description: Gigabytes. It can grow at any time, but never shrink.
+    Type: Number
+    Default: 20
+    MinValue: 20
+    MaxValue: 200
   DatabaseSnapshot:
     Description: >-
       Normally empty. A name replaces the database with a new one made from this backup. Leave
@@ -160,7 +166,7 @@ Resources:
       # Without this, AWS charges extra once version 17 is too old.
       EngineLifecycleSupport: open-source-rds-extended-support-disabled
       DBInstanceClass: !Ref DatabaseType
-      AllocatedStorage: "20"
+      AllocatedStorage: !Ref DatabaseSize
       StorageType: gp3
       StorageEncrypted: true
       # Never change this name. RDS would create a new, empty database.

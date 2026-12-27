@@ -98,6 +98,46 @@ it("deploys only by hand from main", async () => {
   }
 });
 
+it("explains only what exists", async () => {
+  const [runbook = "", server = "", stack = ""] = await Promise.all(
+    ["docs/RUNBOOK.md", "deploy/server/driving-school.sh", template].map(read),
+  );
+  const named = (text: string, pattern: RegExp) => [
+    ...new Set([...text.matchAll(pattern)].map(([, name = ""]) => name)),
+  ];
+  const parts = (key: string) => under(stack, key).map((line) => line.trim());
+  const commands = named(server, /^ {2}([a-z-]+)\)/gm);
+  const secrets = named(/made_here=\(([^)]+)\)/.exec(server)?.[1] ?? "", /(\w+)/g);
+  const changes = named(runbook, /--parameter-overrides([^`]+)/g).join();
+  const uses: Record<string, [used: string[], known: string[]]> = {
+    command: [named(runbook, /driving-school ([a-z-]+)(?=[\s`])/g), commands],
+    value: [named(runbook, /(?:\$\(|^ *)show (\w+)/gm), parts("Outputs")],
+    setting: [
+      [
+        ...named(changes, /\b(\w+)=/g),
+        ...named(runbook, /`([A-Z][a-z]\w+)=\w/g),
+        ...named(runbook, /^\| `([A-Z][a-z]\w+)`/gm).filter((name) => !/Alarm$/.test(name)),
+      ],
+      parts("Parameters"),
+    ],
+    alarm: [named(runbook, /`(\w+Alarm)`/g), parts("Resources")],
+    secret: [
+      named(runbook, /\b([A-Z]+(?:_[A-Z]+)+)\b/g),
+      [...secrets, "AWS_ROLE_ARN", "AWS_REGION", "CAPABILITY_IAM", "CREATE_FAILED"],
+    ],
+  };
+  for (const [what, [used, known]] of Object.entries(uses)) {
+    expect(used.length, what).toBeGreaterThan(2);
+    expect(
+      used.filter((name) => !known.includes(name)),
+      `unknown ${what}`,
+    ).toEqual([]);
+  }
+  // And every command of the server is explained.
+  for (const command of commands.filter((name) => !["deploy", "back"].includes(name)))
+    expect(runbook, command).toContain(`driving-school ${command}`);
+});
+
 const folders: string[] = [];
 afterEach(async () => {
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });

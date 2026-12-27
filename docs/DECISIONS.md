@@ -84,7 +84,7 @@ Each entry records a choice, the reason for it, and what would make us change it
 **Why:** One fast tool and one config file.
 
 ## ADR-013 · Hosting for the pilot: AWS Mumbai, simple shape
-**Status:** Accepted
+**Status:** Accepted. ADR-033 moves the web build to the same server and describes the deployment.
 **Decision:**
 - RDS PostgreSQL (automated backups, PITR).
 - One EC2 instance running `api`, `worker` and Redis with Docker Compose behind Caddy (automatic TLS).
@@ -290,17 +290,61 @@ The product owner approved the rules: a reason, 30 minutes, and everything the o
 
 **Revisit if:** support staff need different rights, owners should see who looked at their school, or audit entries are pruned within an hour.
 
+## ADR-032 · Write logs and error reports that can't hold private data
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved what Sentry may receive and how long our own log is kept.
+
+**An error's text never leaves the process.** Texts from Prisma, Redis or a browser can quote a phone number, a query or a password, and no filter finds every name. We write the error's type, its short code and the places in our code. The line number shows which `throw` it was.
+
+**A closed list of fields.** `monitor()` in `@ds/integrations/monitoring` is the only way to write a line or send a report. Every field has a fixed name and a pattern. A list of allowed fields can be proven, a list of forbidden words can't. Requests are logged with the pattern of their address (`/v1/owner/students/:id`), never the address itself.
+
+**Two places with different rights.** Sentry stores data outside India. It gets the type, code and place, the kind of page or address, the version and a request number. Our own log in AWS Mumbai also has school, user and record ID and the visitor's internet address, because a break-in can't be investigated without them. It is kept for 400 days. The lawyer should confirm this period.
+
+**Sentry collects nothing by itself.** Its package would send cookies, bodies, queries and local variables by default. We load none of its collectors, switch every kind off and drop each report that isn't ours. It stays off without a DSN and in tests. The same problem is sent once in ten minutes.
+
+**Who notices what.** The API reports a queue whose oldest job waits longer than ten minutes, because a worker that stopped can't report itself. The worker reports the last failed try of a job and a WhatsApp connection that needs action. CloudWatch sends an email when an error appears in the log and when the worker's heartbeat stays away.
+
+**Revisit if:** a problem can't be solved without more detail, or the lawyer asks for another period.
+
+## ADR-033 · Deploy one server from one template with one button
+
+**Status** Accepted · 2026-12-27
+
+The product owner approved the template, the web pages on the same server, one staging environment, the button and the reset of the encryption key.
+
+**One template.** `deploy/aws.yaml` (CloudFormation) lists every part of an environment. It takes one command, gives the same result every time, and can be reviewed and removed as a whole. Production comes from the same file. Only staging exists until M10.
+
+**Web pages from the same server.** Caddy serves the web build. This replaces S3 + CloudFront from ADR-013 and saves a bucket, a CDN, a certificate in another region and several permissions. Web and API always have the same version. CloudFront can be put in front later.
+
+**One button.** `.github/workflows/deploy.yml` starts only by hand, only from `main`, and only after CI passed. GitHub proves who it is with a short-lived token, and no AWS key is stored. Its role can upload images and name a version for one prepared command, nothing else. A version is the number of the deployment and the commit. Images are never overwritten.
+
+**The server does the rest.** `deploy/server/driving-school.sh` travels inside the API image. It creates missing secrets, prepares and migrates the database, checks everything and only then replaces the running version. If the new one doesn't start, the previous one comes back. `pnpm rehearsal` runs the same script on one computer with stand-ins for AWS, and CI does that on every pull request.
+
+**Secrets nobody sees.** The server creates and renews them. A new `DATA_ENCRYPTION_KEY` is refused while an admin or school still needs the old one. Changing it is a reset: admins pair their authenticator again. A tool that carries the data over must exist before the first real school connects WhatsApp.
+
+**Narrow rights.** The database has no public address, and there is no SSH. The programs can't delete receipts. API and worker reach S3 with the server's own rights, so no key is stored for that either. The price is that a broken-into container could read this environment's secrets.
+
+**Data outlives the environment.** Deleting the template keeps files, secrets, logs and a last database backup. The runbook removes them on purpose.
+
+**What this doesn't give.** There is one server. A deployment interrupts visitors for a few seconds, and security updates may restart it on Sunday at 03:30. If the server breaks, a new one takes about 20 minutes. No data is on it.
+
+**Migrations** must work with the version before them, because going back doesn't undo them.
+
+**Revisit if:** one server is too small, a short break is no longer acceptable, or a second person deploys.
+
 ## Approved dependencies
 
 Codex may use these without asking. Anything else needs approval and a new line here.
 
 | Area | Packages |
 | --- | --- |
-| Tooling (dev) | typescript, turbo, @biomejs/biome, vitest, tsx, @types/node, dotenv-cli |
+| Tooling (dev) | typescript, turbo, @biomejs/biome, vitest, tsx, @types/node, dotenv-cli, esbuild |
 | API | fastify, @fastify/cookie, @fastify/cors, @fastify/helmet, @fastify/rate-limit, fastify-type-provider-zod, zod, jose, @node-rs/argon2, otpauth, @sentry/node |
 | DB | prisma (dev), @prisma/client, @prisma/adapter-pg, pg, @types/pg (dev), dotenv |
 | Jobs | bullmq, ioredis |
-| Worker | playwright (Chromium only), exceljs, expo-server-sdk, @aws-sdk/client-s3, @aws-sdk/s3-request-presigner, pdf-parse (dev) |
+| Worker | playwright (Chromium only), exceljs, expo-server-sdk, @aws-sdk/client-s3, @aws-sdk/s3-request-presigner, @sentry/node (through `@ds/integrations`), pdf-parse (dev) |
 | Shared | zod, date-fns, @date-fns/tz, libphonenumber-js |
 | App | react, react-native, react-dom, react-native-web, expo and any `expo-*` package installed with `npx expo install`, expo-router, react-native-safe-area-context, react-native-screens, @tanstack/react-query, react-hook-form, @hookform/resolvers, @expo/vector-icons, @sentry/react-native |
 | E2E (dev) | @playwright/test |

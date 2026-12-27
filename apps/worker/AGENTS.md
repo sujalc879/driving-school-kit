@@ -22,6 +22,8 @@
 - A job carries IDs, never full records or secrets. Load the data inside `withSchool(job.data.schoolId, …)`.
 - Schedulers may use `withPlatform()` only to list school or enrollment IDs. Each school's work then runs in its own `withSchool()`.
 - Retries: 3 attempts, exponential back-off from 30 s. After the last failure, the row becomes `failed`, the job moves to the dead-letter list, and failures that matter to the owner send a push.
+- Every processor runs inside `runJob()` (`src/run-job.ts`). It writes one log line, reports the last failed try and keeps the reason out of Redis. Log only through `src/log.ts`, with the fields in `@ds/integrations/monitoring`. Never log a name, a number or an error's text.
+- `src/self-check.ts` proves on a server that database, Redis, files and the PDF browser work. Extend it when the worker needs something new. A deployment stops if it fails.
 - `send_after`: a lesson message created at 10:00:00 must not go before 10:01:00. Use BullMQ `delay`, and **re-check the row state** when the job runs, because undo may have skipped it.
 - Pushes have their own queue (`push`), so a slow answer from Expo never holds up the nightly schedule. A push is sent at least once, always with the event ID as its tag. Never store or log Expo's message text: it can quote a phone's token. Trainer texts must not select money columns.
 - Meta calls go through `@ds/integrations/whatsapp` only. In tests and local dev, `WHATSAPP_DRIVER=fake` records calls in memory or the database, and can simulate status webhooks.

@@ -13,6 +13,7 @@ src/queue-watch.ts            reports jobs that no worker takes
 src/plugins/app-version.ts    reads X-App-Version; returns 426 below MIN_APP_VERSION
 src/modules/<feature>/        routes.ts, service.ts, schema.ts (re-exports @ds/shared/contract), *.test.ts
 src/webhooks/whatsapp.ts      GET verify + POST receive (raw body for signature)
+src/cli/                      commands for a server: setup, keys, admin (see docs/RUNBOOK.md)
 ```
 
 ## Request rules

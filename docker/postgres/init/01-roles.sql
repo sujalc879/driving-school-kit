@@ -1,6 +1,6 @@
 -- Creates the three database roles and the dev/test databases.
 -- Runs automatically on the first `docker compose up` (empty volume).
--- Production: run the same statements once as the RDS master user, with strong passwords from Secrets Manager.
+-- Production: packages/db/src/setup.ts does the same without superuser rights. Change both together.
 -- To re-run locally: docker compose down -v && docker compose up -d
 
 CREATE ROLE app_owner LOGIN PASSWORD 'app_owner';            -- owns tables; used only by migrations

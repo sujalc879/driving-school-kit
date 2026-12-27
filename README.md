@@ -9,6 +9,7 @@ A multi-tenant app for Indian driving schools. Owners and trainers use one app o
 | The founder / developer | `docs/BUILD_GUIDE.md`: accounts to open in week 1, computer setup, and the Codex prompts for milestones M0–M10 |
 | Codex (or any coding agent) | `AGENTS.md`, then `docs/ARCHITECTURE.md` |
 | Anyone asking "why is it like this?" | `docs/DECISIONS.md` and `docs/RESEARCH_NOTES.md` |
+| Running it on a real server | [`docs/RUNBOOK.md`](docs/RUNBOOK.md): set up AWS, deploy, go back, restore a backup, react to a data breach |
 
 ## Run the development stack
 
@@ -44,6 +45,20 @@ SELECT count(*) FROM students;
 COMMIT;
 SELECT count(*) FROM students;
 ```
+
+## Rehearse production
+
+`pnpm rehearsal up` builds the production images and starts them on your computer with the same script as on a real server. It needs Docker and the ports 80 and 443. Stand-ins replace AWS, and nothing is sent. It has its own database and never touches the development data.
+
+```bash
+pnpm rehearsal up
+pnpm rehearsal admin you@example.test   # prints a password that works once
+pnpm --filter @ds/e2e exec playwright install chromium
+pnpm e2e                                # a browser plays a school's first day
+pnpm rehearsal down
+```
+
+Open `https://app.ds.localhost`. The certificate is home-made, so the browser warns once. [Chapter 10 of the runbook](docs/RUNBOOK.md#10-rehearse-at-home) shows more.
 
 ## Try owner setup
 
@@ -95,7 +110,7 @@ Use the [M5 disposable walkthrough](docs/plans/M5-money-receipts.md#validation-a
 
 In **Students → Ravi → Record payment**, enter ₹2,000 cash. Check the balance, wait for the original PDF, then download it or dismiss the share sheet without sending. Void with a reason and check both PDFs and the Home totals. The demo owners created by `pnpm db:seed` already have issued numbers. Their next receipt will differ from the fresh walkthrough. Receipt messages need a [connected number](#try-whatsapp-delivery). Keep WhatsApp and push on fake drivers.
 
-The local API and worker resolve `STORAGE_LOCAL_DIR` from the workspace root. Use a private shared directory. For deployment configure a private, encrypted, versioned bucket and runtime identity with read and conditional write access, including `s3:GetBucketVersioning` and `s3:GetObjectVersion`. Limit deletion to logos. Receipt files must be retained. Tests inject a fake SDK. No live bucket is required.
+The local API and worker resolve `STORAGE_LOCAL_DIR` from the workspace root. Use a private shared directory. On a server, `deploy/aws.yaml` creates a private, encrypted, versioned bucket and gives the programs exactly the rights they need. They can't delete receipts. Tests inject a fake SDK. No live bucket is required.
 
 ## What's in this kit
 
@@ -107,10 +122,15 @@ docs/ARCHITECTURE.md           product + system design v3 (source of truth)
 docs/DECISIONS.md              ADR log + approved dependencies
 docs/RESEARCH_NOTES.md         external facts checked 7 Dec 2026 (Meta, stores, DPDP, Codex)
 docs/BUILD_GUIDE.md            step-by-step build plan with Codex prompts
+docs/RUNBOOK.md                the test server on AWS, step by step for a beginner
 docs/PLANS.md                  how Codex writes ExecPlans (docs/plans/)
 docker-compose.yml             local Postgres + Redis
-docker/postgres/init/          database roles for RLS
+docker/                        images, web server, database roles for RLS, rehearsal
+docker-compose.prod.yml        the programs on one server
+deploy/                        AWS template, server script, release script
+e2e/                           browser test on the production images
 .env.example                   every env var with safe dev values
-.github/workflows/ci.yml       lint + typecheck + test on every PR
+.github/workflows/ci.yml       lint + typecheck + test, and the browser test on the production images
+.github/workflows/deploy.yml   the Deploy button
 ```
 # driving-school-kit

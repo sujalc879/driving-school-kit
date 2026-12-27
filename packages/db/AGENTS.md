@@ -23,7 +23,7 @@ test/                      helpers: resetTestDb(), asSchool(), factories, rls.te
 - Connection URLs for the CLI live in `prisma.config.ts`, not in `schema.prisma`. The CLI uses `DATABASE_MIGRATE_URL` (app_owner) and `SHADOW_DATABASE_URL`.
 - `pnpm install` runs `prisma generate` through a `postinstall` script in this package, so types exist before `typecheck`.
 
-## Database roles (created once by `docker/postgres/init/01-roles.sql` locally, and by the deploy bootstrap in prod)
+## Database roles (created once by `docker/postgres/init/01-roles.sql` locally, and by `src/setup.ts` on every deployment)
 
 | Role | Used by | RLS |
 | --- | --- | --- |

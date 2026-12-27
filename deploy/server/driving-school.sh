@@ -8,6 +8,7 @@
 #   sudo driving-school logs [name]        the last lines of api, worker, web or redis
 #   sudo driving-school test-report        let the API and the worker send a test error
 #   sudo driving-school renew <secret>...  replace secrets and start again with the new ones
+#   sudo driving-school stop               stop the product and keep its data
 #   sudo driving-school restart            read all settings again and start with them
 #   sudo driving-school details            everything about the last deployment
 # Each version brings its own copy of this file inside the API image.
@@ -186,6 +187,10 @@ case $command in
     deploy
     ;;
   restart) deploy ;;
+  stop)
+    load
+    compose stop
+    ;;
   renew) renew "$@" ;;
   back)
     load
@@ -219,7 +224,7 @@ case $command in
     ;;
   details) cat "$home/details.log" ;;
   *)
-    sed -n '2,13s/^# \{0,1\}//p' "$here/driving-school.sh"
+    sed -n '2,14s/^# \{0,1\}//p' "$here/driving-school.sh"
     exit 2
     ;;
 esac
