@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node ../../scripts/bundle.mjs src/index.ts src/cli/admin.ts src/cli/setup.ts",
+    "build": "node ../../scripts/bundle.mjs src/index.ts src/cli/admin.ts src/cli/keys.ts src/cli/setup.ts",
     "typecheck": "tsc --noEmit",
     "test": "dotenv -e ../../.env -- vitest run --config ../../vitest.config.ts",
     "dev": "tsx watch src/index.ts"

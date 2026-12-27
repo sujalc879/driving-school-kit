@@ -1,0 +1,630 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Driving School: one complete environment with server, database, files, logs, alarms and the
+  sign-in for GitHub. docs/RUNBOOK.md explains every step.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: staging
+    AllowedValues: [staging, production]
+  Domain:
+    Description: Your domain, for example example.com. Staging lives at app-staging.example.com.
+    Type: String
+    AllowedPattern: ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$
+  AlertEmail:
+    Description: Who gets an email when something is wrong or gets expensive.
+    Type: String
+    AllowedPattern: ^[^@\s]+@[^@\s]+\.[^@\s]+$
+  ServerImage:
+    Description: The operating system. Another value replaces the server, so change it on purpose.
+    Type: AWS::EC2::Image::Id
+  ServerType:
+    Description: The images are built for Intel and AMD processors.
+    Type: String
+    Default: t3a.small
+    AllowedValues: [t3a.small, t3a.medium, t3.small, t3.medium]
+  DatabaseType:
+    Type: String
+    Default: db.t4g.micro
+    AllowedValues: [db.t4g.micro, db.t4g.small, db.t4g.medium]
+  DatabaseSnapshot:
+    Description: >-
+      Normally empty. A name replaces the database with a new one made from this backup. Leave
+      the name here afterwards.
+    Type: String
+    Default: ""
+  MonthlyBudget:
+    Description: US dollars for the whole account. An email comes at 80 percent.
+    Type: Number
+    Default: 60
+  GitHubSignIn:
+    Description: An account knows GitHub only once. Use "exists" for a second environment.
+    Type: String
+    Default: create
+    AllowedValues: [create, exists]
+  GitHubRepository:
+    Description: Who may deploy. The numbers stay the same if a name is ever used again.
+    Type: String
+    Default: repo:sujalc879@142300159/driving-school-kit@1487382180
+    AllowedPattern: ^repo:[\w.-]+@\d+/[\w.-]+@\d+$
+  SentryServer:
+    Description: The address (DSN) of the Sentry project for API and worker. Empty means off.
+    Type: String
+    Default: ""
+  SentryApp:
+    Description: The address (DSN) of the Sentry project for the app. Empty means off.
+    Type: String
+    Default: ""
+  SupportContact:
+    Description: Shown to owners whose plan has ended. Everybody can read it in the web app.
+    Type: String
+    Default: ""
+
+Mappings:
+  Names:
+    staging: { App: app-staging, Api: api-staging }
+    production: { App: app, Api: api }
+  Images:
+    Keep:
+      LastTen: >-
+        {"rules":[{"rulePriority":1,"selection":{"tagStatus":"any","countType":
+        "imageCountMoreThan","countNumber":10},"action":{"type":"expire"}}]}
+
+Conditions:
+  Production: !Equals [!Ref Environment, production]
+  FromSnapshot: !Not [!Equals [!Ref DatabaseSnapshot, ""]]
+  CreateGitHubSignIn: !Equals [!Ref GitHubSignIn, create]
+
+Resources:
+  # ---- Network: the server is public, the database is not ----
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  Internet:
+    Type: AWS::EC2::InternetGateway
+  InternetConnection:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Network, InternetGatewayId: !Ref Internet }
+  PublicRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Network }
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: InternetConnection
+    Properties:
+      RouteTableId: !Ref PublicRoutes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Internet
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      # A new server needs the internet before it gets its fixed address.
+      MapPublicIpOnLaunch: true
+  PublicSubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRoutes }
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+  ServerFirewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Web pages from everywhere. There is no other way in, not even SSH.
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  DatabaseFirewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only the server may talk to the database.
+      VpcId: !Ref Network
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref ServerFirewall
+
+  # ---- Data: database, files and secrets ----
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Two private networks, because RDS asks for two
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  Database:
+    Type: AWS::RDS::DBInstance
+    # A last backup stays when the database is deleted or replaced.
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "17"
+      # Without this, AWS charges extra once version 17 is too old.
+      EngineLifecycleSupport: open-source-rds-extended-support-disabled
+      DBInstanceClass: !Ref DatabaseType
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      # Never change this name. RDS would create a new, empty database.
+      MasterUsername: ds_master
+      ManageMasterUserPassword: true
+      DBSnapshotIdentifier: !If [FromSnapshot, !Ref DatabaseSnapshot, !Ref AWS::NoValue]
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseFirewall]
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 7
+      # At night in India: backup from 02:00, maintenance on Sunday from 02:45.
+      PreferredBackupWindow: 20:30-21:00
+      PreferredMaintenanceWindow: sat:21:15-sat:21:45
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+      DeletionProtection: !If [Production, true, false]
+  Files:
+    Type: AWS::S3::Bucket
+    # Receipts are never deleted together with the environment.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: broken-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+  FilesRule:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Files
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Files.Arn, !Sub "${Files.Arn}/*"]
+            Condition: { Bool: { aws:SecureTransport: "false" } }
+  Secrets:
+    Type: AWS::SecretsManager::Secret
+    # A backup of the database is only complete with its encryption key.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: The server fills this. To replace a value, run "sudo driving-school renew".
+      SecretString: "# Values appear here with the first deployment."
+
+  # ---- Images: three programs, the last ten versions ----
+  ApiImages:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub driving-school-${Environment}/api
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+      LifecyclePolicy: { LifecyclePolicyText: !FindInMap [Images, Keep, LastTen] }
+  WorkerImages:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub driving-school-${Environment}/worker
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+      LifecyclePolicy: { LifecyclePolicyText: !FindInMap [Images, Keep, LastTen] }
+  WebImages:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub driving-school-${Environment}/web
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      EmptyOnDelete: true
+      LifecyclePolicy: { LifecyclePolicyText: !FindInMap [Images, Keep, LastTen] }
+
+  # ---- Server ----
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      # Lets AWS Systems Manager start a deployment, open a terminal and install updates.
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadSettings
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/driving-school/${Environment}
+              - Sid: ReadSecrets
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref Secrets, !GetAtt Database.MasterUserSecret.SecretArn]
+              - Sid: SaveNewSecrets
+                Effect: Allow
+                Action: secretsmanager:PutSecretValue
+                Resource: !Ref Secrets
+              - Sid: SignInToImages
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: DownloadImages
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: [!GetAtt ApiImages.Arn, !GetAtt WorkerImages.Arn, !GetAtt WebImages.Arn]
+              - Sid: WriteLogs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+              # Without the right to list, S3 calls a missing file "forbidden", not "missing".
+              - Sid: FindFiles
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketVersioning]
+                Resource: !GetAtt Files.Arn
+              - Sid: ReadAndWriteFiles
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub ${Files.Arn}/schools/*
+              # Receipts are not on this list. The programs can't delete them.
+              - Sid: DeleteOldLogos
+                Effect: Allow
+                Action: s3:DeleteObject
+                Resource: !Sub ${Files.Arn}/schools/*/logos/*
+              - Sid: DeleteOldReports
+                Effect: Allow
+                Action: s3:DeleteObjectVersion
+                Resource: !Sub ${Files.Arn}/schools/*/exports/*
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref ServerRole] }
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [PublicRoute, PublicSubnetRoutes]
+    # The environment is only ready when the server says that it has Docker.
+    CreationPolicy: { ResourceSignal: { Timeout: PT15M } }
+    Properties:
+      ImageId: !Ref ServerImage
+      InstanceType: !Ref ServerType
+      IamInstanceProfile: !Ref ServerProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref ServerFirewall]
+      # Two steps, because API and worker reach S3 with the rights of the server.
+      MetadataOptions: { HttpTokens: required, HttpPutResponseHopLimit: 2 }
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true }
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # Prepare a new server once: Docker, Docker Compose, and spare memory on the disk.
+          set -eux
+          tell_aws() {
+            /opt/aws/bin/cfn-signal --exit-code $? --region ${AWS::Region} \
+              --stack ${AWS::StackName} --resource Server
+          }
+          trap tell_aws EXIT
+          dnf install -y docker aws-cfn-bootstrap
+          plugins=/usr/local/lib/docker/cli-plugins
+          mkdir -p $plugins
+          curl -fsSL --retry 5 -o $plugins/docker-compose \
+            https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64
+          echo "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359  $plugins/docker-compose" |
+            sha256sum --check
+          chmod 755 $plugins/docker-compose
+          dd if=/dev/zero of=/swapfile bs=1M count=2048
+          chmod 600 /swapfile
+          mkswap /swapfile
+          echo '/swapfile none swap defaults 0 0' >> /etc/fstab
+          swapon -a || echo "No spare memory. The server also works without it."
+          mkdir -m 700 /opt/driving-school
+          cat > /opt/driving-school/server.conf <<CONF
+          settings_name=/driving-school/${Environment}
+          export AWS_REGION=${AWS::Region}
+          export AWS_DEFAULT_REGION=${AWS::Region}
+          CONF
+          ln -s /opt/driving-school/current/driving-school.sh /usr/bin/driving-school
+          systemctl enable --now docker
+          docker compose version
+  Address:
+    Type: AWS::EC2::EIP
+    DependsOn: InternetConnection
+    Properties: { Domain: vpc }
+  AddressConnection:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt Address.AllocationId, InstanceId: !Ref Server }
+  Updates:
+    Type: AWS::SSM::Association
+    Properties:
+      AssociationName: !Sub driving-school-${Environment}-updates
+      Name: AWS-RunPatchBaseline
+      Parameters: { Operation: [Install], RebootOption: [RebootIfNeeded] }
+      Targets: [{ Key: InstanceIds, Values: [!Ref Server] }]
+      # Sunday at 03:30 in India. A restart takes about two minutes.
+      ScheduleExpression: cron(0 22 ? * SAT *)
+      ApplyOnlyAtCronInterval: true
+
+  # ---- Deployment: GitHub may upload images and name a version, nothing else ----
+  Settings:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /driving-school/${Environment}
+      Description: Everything that the server and the Deploy button need to know. No secrets.
+      Type: String
+      Value: !Sub
+        - |
+          APP_ENV=${Environment}
+          APP_HOST=${App}.${Domain}
+          API_HOST=${Api}.${Domain}
+          REGISTRY=${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/driving-school-${Environment}
+          SERVER=${Server}
+          DEPLOY_DOCUMENT=${DeployDocument}
+          AWS_REGION=${AWS::Region}
+          LOG_GROUP=${Logs}
+          SECRETS_ID=${Secrets}
+          MASTER_SECRET_ID=${Database.MasterUserSecret.SecretArn}
+          DATABASE_HOST=${Database.Endpoint.Address}
+          STORAGE_DRIVER=s3
+          S3_BUCKET=${Files}
+          SENTRY_DSN=${SentryServer}
+          EXPO_PUBLIC_SENTRY_DSN=${SentryApp}
+          EXPO_PUBLIC_SUPPORT_CONTACT=${SupportContact}
+          WHATSAPP_DRIVER=fake
+          PUSH_DRIVER=fake
+        - App: !FindInMap [Names, !Ref Environment, App]
+          Api: !FindInMap [Names, !Ref Environment, Api]
+  DeployDocument:
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      DocumentFormat: JSON
+      TargetType: /AWS::EC2::Instance
+      Content:
+        schemaVersion: "2.2"
+        description: Run one version of the product on this server.
+        parameters:
+          version:
+            type: String
+            description: The number of the deployment and the commit, as GitHub shows them.
+            allowedPattern: ^[0-9]{1,6}-[0-9a-f]{40}$
+        mainSteps:
+          - action: aws:runShellScript
+            name: deploy
+            inputs:
+              timeoutSeconds: "1500"
+              runCommand:
+                - !Sub |
+                  set -eu
+                  version='{{ version }}'
+                  registry=${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}
+                  image=$registry/driving-school-${Environment}/api:$version
+                  folder=/opt/driving-school/$version
+                  # The sign-in for the image store is short-lived and is not kept.
+                  DOCKER_CONFIG=$(mktemp -d)
+                  export DOCKER_CONFIG
+                  trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+                  aws ecr get-login-password --region ${AWS::Region} |
+                    docker login --username AWS --password-stdin "$registry" > /dev/null 2>&1
+                  docker pull --quiet "$image" > /dev/null
+                  mkdir -p "$folder"
+                  docker run --rm --entrypoint tar "$image" -c -C deploy . | tar -x -C "$folder"
+                  bash "$folder/driving-school.sh" deploy "$version"
+  GitHub:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateGitHubSignIn
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  GitHubRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: For the Deploy button. Only the environment of this repository may use it.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateGitHubSignIn
+                - !Ref GitHub
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub ${GitHubRepository}:environment:${Environment}
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadSettings
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${Settings}
+              - Sid: SignInToImages
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: UploadImages
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: [!GetAtt ApiImages.Arn, !GetAtt WorkerImages.Arn, !GetAtt WebImages.Arn]
+              - Sid: StartOneVersion
+                Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployDocument}
+                  - !Sub arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Server}
+              - Sid: ReadTheResult
+                Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: "*"
+
+  # ---- Logs, alarms and the budget ----
+  Logs:
+    Type: AWS::Logs::LogGroup
+    # The record of who did what must outlive the environment.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties: { RetentionInDays: 400 }
+  Alerts:
+    Type: AWS::SNS::Topic
+  AlertsByEmail:
+    Type: AWS::SNS::Subscription
+    Properties: { TopicArn: !Ref Alerts, Protocol: email, Endpoint: !Ref AlertEmail }
+  Errors:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.level = "error") && (($.service = "api") || ($.service = "worker")) }'
+      MetricTransformations:
+        - MetricNamespace: !Sub driving-school/${Environment}
+          MetricName: errors
+          MetricValue: "1"
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The API or the worker reported an error. See "An alarm arrives" in the runbook.
+      Namespace: !Sub driving-school/${Environment}
+      MetricName: errors
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alerts]
+  Heartbeats:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref Logs
+      FilterPattern: '{ ($.event = "job_done") && ($.job = "heartbeat") }'
+      MetricTransformations:
+        - MetricNamespace: !Sub driving-school/${Environment}
+          MetricName: heartbeats
+          MetricValue: "1"
+  SilenceAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: >-
+        The worker gives no sign of life. This is normal before the first deployment and while
+        the server is paused. Otherwise see "An alarm arrives" in the runbook.
+      Namespace: !Sub driving-school/${Environment}
+      MetricName: heartbeats
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+      OKActions: [!Ref Alerts]
+  DatabaseFullAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The database has less than 2 GB left. See "An alarm arrives" in the runbook.
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: !Ref Database }]
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2000000000
+      ComparisonOperator: LessThanThreshold
+      AlarmActions: [!Ref Alerts]
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Ref AWS::StackName
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudget, Unit: USD }
+        # Count what is used, even while free credits pay for it.
+        CostTypes: { IncludeCredit: false, IncludeRefund: false }
+      NotificationsWithSubscribers:
+        - Notification:
+            { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification:
+            { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+Outputs:
+  App:
+    Description: The web app. Create a DNS record of type A for this name.
+    Value: !Sub [ "${Name}.${Domain}", { Name: !FindInMap [Names, !Ref Environment, App] } ]
+  Api:
+    Description: The API. Create a DNS record of type A for this name.
+    Value: !Sub [ "${Name}.${Domain}", { Name: !FindInMap [Names, !Ref Environment, Api] } ]
+  ServerAddress:
+    Description: Both DNS records point to this address.
+    Value: !Ref Address
+  GitHubRoleArn:
+    Description: Save this in the GitHub environment as the secret AWS_ROLE_ARN.
+    Value: !GetAtt GitHubRole.Arn
+  Server:
+    Description: The server. Connect to it with Session Manager.
+    Value: !Ref Server
+  Database:
+    Description: The name of the database server
+    Value: !Ref Database
+  DatabaseSubnets:
+    Description: For a restored database
+    Value: !Ref DatabaseSubnets
+  DatabaseFirewall:
+    Description: For a restored database
+    Value: !Ref DatabaseFirewall
+  Files:
+    Description: The bucket with receipts, reports and logos
+    Value: !Ref Files
+  Secrets:
+    Description: The passwords and keys of the programs
+    Value: !Ref Secrets
+  Logs:
+    Description: The log group in CloudWatch
+    Value: !Ref Logs

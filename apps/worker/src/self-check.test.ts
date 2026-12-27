@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { disconnectDatabase } from "@ds/db";
 import { afterAll, expect, it, vi } from "vitest";
 import { closePdfBrowser } from "./documents.js";
-import { checks, Finding } from "./self-check.js";
+import { checks, count, Finding } from "./self-check.js";
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -23,6 +23,7 @@ it("proves that a server can do its work and leaves nothing behind", async () =>
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+  expect(Object.keys(await count())).toEqual(["schools", "students", "payments", "last payment"]);
   // The database of a developer has no encryption. A server without it must not pass.
   await expect(checks.encryption()).rejects.toThrow(Finding);
 }, 20_000);

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type Tx, withPlatform, withSchool } from "@ds/db";
 import { exportKey, exportStore } from "@ds/integrations/storage";
+import { formatDate, formatTime, istDate } from "@ds/shared";
 import { setting } from "@ds/shared/settings";
 import { now } from "@ds/shared/time";
 import { Redis } from "ioredis";
@@ -84,6 +85,18 @@ async function storage() {
 async function documents() {
   const pdf = await printHtml("<p>₹1,23,456 · बंद</p>");
   expected(Buffer.from(pdf.subarray(0, 5)).toString() === "%PDF-", "The browser printed no PDF");
+}
+
+/** How much a database holds. Compare a restored backup with the real one. */
+export async function count() {
+  const { last, ...numbers } = await withPlatform(async (tx) => ({
+    schools: await tx.school.count(),
+    students: await tx.student.count(),
+    payments: await tx.payment.count(),
+    last: (await tx.payment.aggregate({ _max: { createdAt: true } }))._max.createdAt,
+  }));
+  const at = last && `${formatDate(istDate(last))}, ${formatTime(last.toISOString())}`;
+  return { ...numbers, "last payment": at ?? "none" };
 }
 
 /** Everything that the worker needs from this server. Nothing stays behind. */

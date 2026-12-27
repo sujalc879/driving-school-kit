@@ -1,29 +1,20 @@
 # Stand-ins for AWS, only for scripts/rehearsal.sh: a PostgreSQL that behaves like RDS and a
 # folder instead of S3. Everything else is docker-compose.prod.yml, unchanged.
-x-build: &build { context: ., dockerfile: docker/Dockerfile }
+
 # The home-made authority takes the place of Amazon's.
 x-authority: &authority ./.data/rehearsal/certificates/authority.pem:/etc/ssl/rds-ca.pem:ro
 
 services:
-  web:
-    build:
-      <<: *build
-      target: web
-      args:
-        EXPO_PUBLIC_API_URL: https://${API_HOST}
-        EXPO_PUBLIC_SENTRY_DSN: ${SENTRY_DSN:-}
-        EXPO_PUBLIC_APP_ENV: ${APP_ENV}
-        EXPO_PUBLIC_APP_RELEASE: ${APP_RELEASE}
-  api:
-    build: { <<: *build, target: api }
-    volumes: ["files:/files", *authority]
-  worker:
-    build: { <<: *build, target: worker }
-    volumes: ["files:/files", *authority]
-  setup: { volumes: [*authority] }
+  api: { volumes: ["files:/files", *authority] }
+  worker: { volumes: ["files:/files", *authority] }
+  setup:
+    volumes: [*authority]
+    depends_on:
+      postgres: { condition: service_healthy }
   migrate: { volumes: [*authority] }
-  admin: { volumes: [*authority] }
   check: { volumes: ["files:/files", *authority] }
+  keys: { volumes: [*authority] }
+  admin: { volumes: [*authority] }
 
   postgres:
     image: postgres:17-alpine

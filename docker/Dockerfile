@@ -55,6 +55,8 @@ WORKDIR /app
 COPY --from=api-packages /packages ./
 COPY docker/rds-ca.pem /etc/ssl/rds-ca.pem
 COPY --from=server-build /app/apps/api/dist apps/api/dist
+# How to run this version. The server takes these files out of the image.
+COPY docker-compose.prod.yml deploy/server/ deploy/
 USER 1000:1000
 EXPOSE 4000
 HEALTHCHECK --interval=10s --timeout=4s --start-period=30s --start-interval=1s --retries=3 \

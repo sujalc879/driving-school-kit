@@ -1,7 +1,7 @@
 # Production on one server: Caddy, API, worker and Redis. PostgreSQL and files live outside.
-# deploy/server/deploy.sh starts it on AWS, and scripts/rehearsal.sh on your own computer.
-# Every value in ${...} comes from the file that they pass with --env-file. Each container gets
-# only what it needs. Only "setup" and "migrate" ever see the owner's database password.
+# deploy/server/driving-school.sh runs it, on AWS and in a rehearsal (scripts/rehearsal.sh), and
+# collects every value in ${...}. Each container gets only what it needs. Only "setup" and
+# "migrate" ever see the owner's database password.
 name: driving-school
 
 x-container: &container
@@ -15,6 +15,13 @@ x-container: &container
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
+
+x-command: &command
+  profiles: [commands]
+  restart: "no"
+  networks: [inside]
+  # "admin" shows a password. What a command prints is for the person who runs it, not for a log.
+  logging: { driver: none }
 
 x-programs: &programs
   APP_ENV: ${APP_ENV:?}
@@ -34,10 +41,16 @@ x-programs: &programs
   META_APP_SECRET: ${META_APP_SECRET:-}
   META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v25.0}
 
+x-secrets: &secrets
+  DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
+  REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:?}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?}
+
 services:
   web:
     <<: *container
-    image: ${IMAGE_WEB:?}
+    image: ${REGISTRY:?}/web:${APP_RELEASE:?}
     cap_add: [NET_BIND_SERVICE]
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
@@ -58,12 +71,10 @@ services:
 
   api:
     <<: *container
-    image: ${IMAGE_API:?}
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
     environment:
-      <<: *programs
+      <<: [*programs, *secrets]
       APP_URL: https://${APP_HOST:?}
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
-      REFRESH_TOKEN_PEPPER: ${REFRESH_TOKEN_PEPPER:?}
       MIN_APP_VERSION: ${MIN_APP_VERSION:-0.0.0}
       META_ES_CONFIG_ID: ${META_ES_CONFIG_ID:-}
       META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN:-}
@@ -74,7 +85,7 @@ services:
 
   worker:
     <<: *container
-    image: ${IMAGE_WORKER:?}
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
     environment:
       <<: *programs
       PUSH_DRIVER: ${PUSH_DRIVER:?}
@@ -106,51 +117,46 @@ services:
 
   # ---- One-time commands: docker compose run --rm <name> ----
   setup:
-    <<: *container
-    profiles: [commands]
-    restart: "no"
-    image: ${IMAGE_API:?}
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
     command: [node, --enable-source-maps, apps/api/dist/setup.js]
     environment:
-      DATABASE_MASTER_URL: ${DATABASE_MASTER_URL:-}
+      # Passed on as it is. AWS chooses this password, and it may contain any character.
+      DATABASE_MASTER_SECRET:
       DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:?}
       DATABASE_URL: ${DATABASE_URL:?}
       DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
-    networks: [inside]
 
   migrate:
-    <<: *container
-    profiles: [commands]
-    restart: "no"
-    image: ${IMAGE_WORKER:?}
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
     working_dir: /app/packages/db
     command: [node, ../../node_modules/prisma/build/index.js, migrate, deploy]
     environment:
       DATABASE_MIGRATE_URL: ${DATABASE_MIGRATE_URL:?}
       CHECKPOINT_DISABLE: "1"
       HOME: /tmp
-    networks: [inside]
+
+  check:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/worker:${APP_RELEASE:?}
+    entrypoint: [node, --enable-source-maps, apps/worker/dist/check.js]
+    environment: *programs
+    shm_size: 256m
+
+  keys:
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
+    command: [node, --enable-source-maps, apps/api/dist/keys.js]
+    environment: *secrets
 
   admin:
-    <<: *container
-    profiles: [commands]
-    restart: "no"
-    image: ${IMAGE_API:?}
+    <<: [*command, *container]
+    image: ${REGISTRY:?}/api:${APP_RELEASE:?}
     entrypoint: [node, --enable-source-maps, apps/api/dist/admin.js]
     environment:
       DATABASE_ADMIN_URL: ${DATABASE_ADMIN_URL:?}
       APP_URL: https://${APP_HOST:?}
-    networks: [inside]
-
-  check:
-    <<: *container
-    profiles: [commands]
-    restart: "no"
-    image: ${IMAGE_WORKER:?}
-    command: [node, --enable-source-maps, apps/worker/dist/check.js]
-    environment: *programs
-    networks: [inside]
-    shm_size: 256m
 
 networks:
   # Caddy reaches the API and nothing else.

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTestNow } from "@ds/shared/time";
 import { afterEach, expect, it, vi } from "vitest";
-import { type LogFields, type Monitor, monitor } from "./index.js";
+import { type LogFields, type Monitor, monitor, reportCrashes } from "./index.js";
 
 const dsn = "https://public@sentry.example.test/1";
 const secrets = ["Ravi Kumar", "+919999912345", "9999912345", "Bearer abc.def", "hunter2-password"];
@@ -203,4 +203,20 @@ it("sends a repeated problem once in ten minutes and nothing that isn't ours", a
   await log.flush();
   expect(envelopes).toHaveLength(3);
   expect(JSON.stringify(envelopes)).not.toMatch(/Ravi|99999/);
+});
+
+it("sends a test error when somebody asks for it", async () => {
+  const { log, read, envelopes } = capture({ SENTRY_DSN: dsn });
+  const before = process.listeners("uncaughtException");
+  reportCrashes(log);
+  try {
+    process.emit("SIGUSR2");
+    await log.flush();
+    expect(read()).toMatchObject([{ level: "error", event: "test_report" }]);
+    expect(envelopes).toHaveLength(1);
+  } finally {
+    process.removeAllListeners("SIGUSR2");
+    for (const listener of process.listeners("uncaughtException"))
+      if (!before.includes(listener)) process.removeListener("uncaughtException", listener);
+  }
 });

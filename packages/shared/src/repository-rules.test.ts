@@ -35,10 +35,11 @@ const rules: Record<string, Rule> = {
       code(file) &&
       !test(file) &&
       !/^packages\/db\/|^apps\/api\/src\/modules\/admin\//.test(file) &&
-      // The admin's own sign-in, the first admin of a server, the list of schools for the
-      // nightly jobs, and the check that a server is set up right.
+      // The admin's own sign-in, the list of schools for the nightly jobs, and the commands
+      // that run on the server itself, out of reach for any request.
       file !== "apps/api/src/modules/auth/session.ts" &&
       file !== "apps/api/src/cli/admin.ts" &&
+      file !== "apps/api/src/cli/keys.ts" &&
       file !== "apps/worker/src/self-check.ts" &&
       file !== "apps/worker/src/paging.ts"
         ? all(text, /\bwithPlatform\b/g)
@@ -176,13 +177,15 @@ it("names the same version and setting everywhere", () => {
   // Production gets no setting that the list of settings doesn't explain.
   const used = [
     ...versions("docker-compose.prod.yml", /\$\{([A-Z][A-Z0-9_]+)/g),
+    ...versions("deploy/server/compose.aws.yml", /\$\{([A-Z][A-Z0-9_]+)/g),
+    ...versions("docker/build.yml", /\$\{([A-Z][A-Z0-9_]+)/g),
     ...versions("docker/Caddyfile", /\{\$([A-Z][A-Z0-9_]+)\}/g),
   ];
   expect(used.length).toBeGreaterThan(25);
   expect(used.filter((name) => name && !settings.has(name))).toEqual([]);
   // The owner of the tables can switch row security off. No running program may be the owner.
   const [programs] = read("docker-compose.prod.yml").split("# ---- One-time commands");
-  expect(programs).not.toMatch(/DATABASE_(?:MIGRATE|MASTER)_URL/);
+  expect(programs).not.toMatch(/DATABASE_(?:MIGRATE|MASTER)/);
 });
 
 it("has rules that notice a mistake", () => {

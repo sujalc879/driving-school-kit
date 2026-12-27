@@ -1,6 +1,8 @@
 import type { Tx } from "@ds/db";
+import { openWhatsapp } from "@ds/integrations/whatsapp";
 import { now } from "@ds/shared/time";
 import { AppError } from "../../../plugins/errors.js";
+import type { AuthCrypto } from "../../auth/crypto.js";
 
 type Account = { email: string; name: string; passwordHash: string };
 
@@ -29,4 +31,32 @@ export async function resetAdmin(tx: Tx, { email, name, passwordHash }: Account)
     data: { revokedAt: now() },
   });
   return "reset" as const;
+}
+
+function opens(read: () => string) {
+  try {
+    return !!read();
+  } catch {
+    return false;
+  }
+}
+
+/** Count who could no longer sign in or send, because their secret needs another key. */
+export async function lockedOut(tx: Tx, crypto: Pick<AuthCrypto, "decrypt">) {
+  const users = await tx.user.findMany({
+    where: { totpSecretEnc: { not: null } },
+    select: { id: true, totpSecretEnc: true },
+  });
+  const accounts = await tx.whatsappAccount.findMany({
+    where: { businessTokenEnc: { not: null } },
+    select: { schoolId: true, businessTokenEnc: true, generationId: true },
+  });
+  return {
+    admins: users.filter((user) => !opens(() => crypto.decrypt(user.totpSecretEnc ?? "", user.id)))
+      .length,
+    schools: accounts.filter(
+      ({ schoolId, businessTokenEnc, generationId }) =>
+        !opens(() => openWhatsapp(businessTokenEnc ?? "", schoolId, "token", generationId ?? "")),
+    ).length,
+  };
 }

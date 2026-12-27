@@ -188,9 +188,22 @@ test("a school's first day", async ({ browser }) => {
       ...[student.name, student.phone, note, school],
       ...["Ravi", "Suresh", "Meera", "Bearer ", "eyJ", "ds_refresh"],
     ];
-    const lines = rehearsal("logs").split("\n");
+    const written = rehearsal("logs", "--tail", "all") + rehearsal("details");
+    const lines = written.split("\n");
     expect(lines.length).toBeGreaterThan(50);
     expect(lines.filter((line) => secrets.some((secret) => line.includes(secret)))).toEqual([]);
-    expect(lines.filter((line) => line.includes('"level":"error"'))).toEqual([]);
+    // Somebody may have sent a test error on purpose.
+    const errors = lines.filter(
+      (line) => /"level":"error"/.test(line) && !/test_report/.test(line),
+    );
+    expect(errors).toEqual([]);
   });
+});
+
+test("a version that can't start leaves the old one running", async ({ page }) => {
+  expect(rehearsal("broken")).toContain("STOPPED: The previous version is running again");
+  await page.goto("/");
+  await title(page, "Sign in");
+  const health = () => fetch("https://api.ds.localhost/health").then((answer) => answer.status);
+  expect(await page.evaluate(health)).toBe(200);
 });

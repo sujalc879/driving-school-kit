@@ -1,13 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { withPlatform, withSchool } from "@ds/db";
+import { makeWhatsapp } from "@ds/db/test";
+import { sealWhatsapp } from "@ds/integrations/whatsapp";
 import { now } from "@ds/shared/time";
 import { hash } from "@node-rs/argon2";
 import { TOTP } from "otpauth";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { authCrypto } from "../../auth/crypto.js";
 import { fixture } from "../../owner/fixtures.js";
 import { adminFixture } from "../fixtures.js";
-import { resetAdmin } from "./service.js";
+import { lockedOut, resetAdmin } from "./service.js";
 
+afterEach(() => vi.unstubAllEnvs());
 const { app } = adminFixture();
 const school = fixture();
 const post = (path: string, payload: object) =>
@@ -65,4 +69,25 @@ it("creates or resets a company admin", async () => {
       tx.user.findUniqueOrThrow({ where: { id: owner.id } }),
     ),
   ).toEqual(owner);
+});
+
+it("counts who needs the old key after a change", async () => {
+  const email = `key-${randomUUID()}@example.test`;
+  await reset(email, "temporary-one");
+  await firstSignIn(email, "temporary-one", "my-own-password-1");
+  await withSchool(school.schoolId, async (tx) => {
+    const { id, generationId } = await makeWhatsapp(tx, school.schoolId, now());
+    const token = sealWhatsapp("token", school.schoolId, "token", generationId ?? "");
+    await tx.whatsappAccount.update({ where: { id }, data: { businessTokenEnc: token } });
+  });
+  const locked = () => withPlatform((tx) => lockedOut(tx, authCrypto()));
+  const today = await locked();
+  vi.stubEnv("DATA_ENCRYPTION_KEY", randomBytes(32).toString("base64"));
+  const changed = await locked();
+  expect(changed.admins).toBeGreaterThan(today.admins);
+  expect(changed.schools).toBeGreaterThan(today.schools);
+
+  // The way out for an admin: a fresh start, and nothing is left that needs the old key.
+  await reset(email, "temporary-two");
+  expect((await locked()).admins).toBe(changed.admins - 1);
 });

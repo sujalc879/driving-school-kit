@@ -1,0 +1,53 @@
+# Put a version on the test server. This starts only when a person presses "Run workflow".
+# No AWS key is stored anywhere: GitHub tells AWS who is asking, and AWS gives rights for one
+# hour. docs/RUNBOOK.md explains how to set it up and how to go back to an earlier version.
+name: Deploy
+run-name: Deploy ${{ inputs.version || format('{0}-{1}', github.run_number, github.sha) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Leave empty for the newest. To go back, paste the version of an earlier run.
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    # Its rule in the settings of this repository allows only the branch main.
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version || format('{0}-{1}', github.run_number, github.sha) }}
+      SETTINGS_NAME: /driving-school/staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Only tested code from main
+        run: deploy/release.sh allowed
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Sign in to AWS for one hour
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ap-south-1
+          mask-aws-account-id: true
+      - name: Build and upload the images
+        run: deploy/release.sh images
+      - name: Start this version on the server
+        run: deploy/release.sh start
+      - name: Visit it from outside
+        run: deploy/release.sh visit

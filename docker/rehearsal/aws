@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Takes the place of the AWS command line in a rehearsal. It knows the three questions that
+# deploy/server/driving-school.sh asks, and answers from files in .data/rehearsal/aws.
+set -euo pipefail
+folder=$(dirname "$0")/../../.data/rehearsal/aws
+after() { # the word that follows an option
+  local wanted=$1
+  shift
+  while [ $# -gt 1 ]; do
+    if [ "$1" = "$wanted" ]; then printf '%s' "$2" && return; fi
+    shift
+  done
+}
+case "$1 $2" in
+  "ssm get-parameter") cat "$folder/$(after --name "$@")" ;;
+  "secretsmanager get-secret-value") cat "$folder/$(after --secret-id "$@")" ;;
+  "secretsmanager put-secret-value")
+    file=$(after --secret-string "$@")
+    cp "${file#file://}" "$folder/$(after --secret-id "$@")"
+    ;;
+  *)
+    echo "The rehearsal has no answer for: aws $1 $2" >&2
+    exit 1
+    ;;
+esac

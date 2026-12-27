@@ -63,8 +63,12 @@ export function monitor(
   };
 }
 
-/** Write down why the program stops, then let Docker start it again. */
+/**
+ * Write down why the program stops, then let Docker start it again. The signal SIGUSR2 asks for
+ * one harmless error, so that somebody can see it arrive in Sentry.
+ */
 export function reportCrashes(log: Monitor) {
+  process.on("SIGUSR2", () => log.error("test_report", {}, new Error("Test")));
   process.once("uncaughtException", (error) => {
     log.error("crash", {}, error);
     void log.flush().finally(() => process.exit(1));
